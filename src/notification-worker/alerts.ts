@@ -16,26 +16,26 @@ export function updateAlerts(
   db: Database,
   results: RuleResult[],
   now: Date,
-): { toNotify: AlertUpdate[]; resolved: AlertUpdate[]; broken: BrokenRule[] } {
+): { toNotify: AlertUpdate[]; cleared: AlertUpdate[]; broken: BrokenRule[] } {
   const toNotify: AlertUpdate[] = [];
-  const resolved: AlertUpdate[] = [];
+  const cleared: AlertUpdate[] = [];
   const broken: BrokenRule[] = [];
 
   for (const result of results) {
     try {
       const updates = db.transaction(() => updateRuleAlerts(db, result, now))();
       toNotify.push(...updates.toNotify);
-      resolved.push(...updates.resolved);
+      cleared.push(...updates.cleared);
     } catch (error) {
       broken.push({ rule: result.rule, error });
     }
   }
-  return { toNotify, resolved, broken };
+  return { toNotify, cleared, broken };
 }
 
-function updateRuleAlerts(db: Database, result: RuleResult, now: Date): { toNotify: AlertUpdate[]; resolved: AlertUpdate[] } {
+function updateRuleAlerts(db: Database, result: RuleResult, now: Date): { toNotify: AlertUpdate[]; cleared: AlertUpdate[] } {
   const toNotify: AlertUpdate[] = [];
-  const resolved: AlertUpdate[] = [];
+  const cleared: AlertUpdate[] = [];
   const firing = firingAlerts(result);
   for (const alert of firing) {
     const { id, notification_sent_at } = openAlert(db, result.rule, alert.subjectId, now);
@@ -43,15 +43,19 @@ function updateRuleAlerts(db: Database, result: RuleResult, now: Date): { toNoti
   }
   const firingSubjects = new Set(firing.map((alert) => alert.subjectId));
   for (const open of openAlerts(db, result.rule)) {
-    if (firingSubjects.has(open.subject_id) || !resolveAlert(db, open.id, result.rule, now)) continue;
-    resolved.push({ alertId: open.id, rule: result.rule, subjectId: open.subject_id, matches: [] });
+    if (firingSubjects.has(open.subject_id) || !clearAlert(db, open.id, result.rule, now)) continue;
+    cleared.push({ alertId: open.id, rule: result.rule, subjectId: open.subject_id, matches: [] });
   }
-  return { toNotify, resolved };
+  return { toNotify, cleared };
 }
 
-/** Call after the message goes out, so later ticks stop asking for it. */
-export function markNotified(db: Database, alertId: number, now: Date): void {
-  db.query("UPDATE alerts SET notification_sent_at = $now WHERE id = $id").run({ $id: alertId, $now: now.toISOString() });
+/** Call after the message goes out, so later ticks stop asking for it. Saves the message, so the rules page can show it. */
+export function markNotified(db: Database, alertId: number, now: Date, message: string): void {
+  db.query("UPDATE alerts SET notification_sent_at = $now, message = $message WHERE id = $id").run({
+    $id: alertId,
+    $now: now.toISOString(),
+    $message: message,
+  });
 }
 
 /** The alerts a rule's result keeps firing: none, one for the whole rule, or one per matching subject. */
@@ -65,9 +69,9 @@ function firingAlerts({ rule, firing, matches }: RuleResult): { subjectId: strin
 function openAlert(db: Database, rule: Rule, subjectId: string, now: Date): { id: number; notification_sent_at: string | null } {
   return db
     .query(
-      `INSERT INTO alerts (rule_id, subject_id, opened_at, last_firing_at) VALUES ($rule, $subject, $now, $now)
-       ON CONFLICT (rule_id, subject_id) WHERE resolved_at IS NULL
-       DO UPDATE SET last_firing_at = MAX(last_firing_at, excluded.last_firing_at)
+      `INSERT INTO alerts (rule_id, subject_id, first_fired_at, last_fired_at) VALUES ($rule, $subject, $now, $now)
+       ON CONFLICT (rule_id, subject_id) WHERE cleared_at IS NULL
+       DO UPDATE SET last_fired_at = MAX(last_fired_at, excluded.last_fired_at)
        RETURNING id, notification_sent_at`,
     )
     .get({ $rule: rule.id, $subject: subjectId, $now: now.toISOString() }) as { id: number; notification_sent_at: string | null };
@@ -75,18 +79,18 @@ function openAlert(db: Database, rule: Rule, subjectId: string, now: Date): { id
 
 /** The rule's open alerts. */
 function openAlerts(db: Database, rule: Rule): { id: number; subject_id: string }[] {
-  return db.query("SELECT id, subject_id FROM alerts WHERE rule_id = $rule AND resolved_at IS NULL").all({ $rule: rule.id }) as {
+  return db.query("SELECT id, subject_id FROM alerts WHERE rule_id = $rule AND cleared_at IS NULL").all({ $rule: rule.id }) as {
     id: number;
     subject_id: string;
   }[];
 }
 
-/** Resolves the alert if it last fired at least the rule's clear window ago. True if it did. */
-function resolveAlert(db: Database, alertId: number, rule: Rule, now: Date): boolean {
+/** Clears the alert if it last fired at least the rule's clear window ago. True if it did. */
+function clearAlert(db: Database, alertId: number, rule: Rule, now: Date): boolean {
   const clearedBefore = new Date(now.getTime() - rule.clear_window_sec * 1000);
   return (
     db
-      .query("UPDATE alerts SET resolved_at = $now WHERE id = $id AND last_firing_at <= $clearedBefore")
+      .query("UPDATE alerts SET cleared_at = $now WHERE id = $id AND last_fired_at <= $clearedBefore")
       .run({ $id: alertId, $now: now.toISOString(), $clearedBefore: clearedBefore.toISOString() }).changes > 0
   );
 }

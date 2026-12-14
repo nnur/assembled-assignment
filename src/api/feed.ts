@@ -10,6 +10,7 @@ export type AlertCard = {
   status: "firing" | "cleared";
   firedAt: string;
   clearedAt: string | null;
+  message: string | null; // what the recipient was told; empty until it is sent
 };
 
 /** The newest events up to `now`, described in plain words, oldest first. */
@@ -34,15 +35,22 @@ export function recentEvents(db: Database, now: Date, limit: number): FeedEvent[
     .map(({ row, kind, text }) => ({ time: clockTime(row.ts), kind, text }));
 }
 
-/** Every enabled rule: what it watches, its worst subject right now, and whether its alert is open. */
 /** One card per alert, newest last: firing or cleared, when it fired and cleared, and whether the recipient was told. */
 export function alertCards(db: Database, limit: number): AlertCard[] {
-  type Row = { subject_id: string; opened_at: string; resolved_at: string | null; notification_sent_at: string | null; name: string; recipient_id: string };
+  type Row = {
+    subject_id: string;
+    first_fired_at: string;
+    cleared_at: string | null;
+    notification_sent_at: string | null;
+    message: string | null;
+    name: string;
+    recipient_id: string;
+  };
   const rows = db
     .query(
-      `SELECT alerts.subject_id, alerts.opened_at, alerts.resolved_at, alerts.notification_sent_at, rules.name, rules.recipient_id
+      `SELECT alerts.subject_id, alerts.first_fired_at, alerts.cleared_at, alerts.notification_sent_at, alerts.message, rules.name, rules.recipient_id
        FROM alerts JOIN rules ON rules.id = alerts.rule_id
-       ORDER BY alerts.opened_at DESC LIMIT $limit`,
+       ORDER BY alerts.first_fired_at DESC LIMIT $limit`,
     )
     .all({ $limit: limit }) as Row[];
   return rows.reverse().map((row) => ({
@@ -50,9 +58,10 @@ export function alertCards(db: Database, limit: number): AlertCard[] {
     subject: row.subject_id,
     recipient: row.recipient_id,
     sent: row.notification_sent_at !== null,
-    status: row.resolved_at ? "cleared" : "firing",
-    firedAt: clockTime(row.opened_at),
-    clearedAt: row.resolved_at && clockTime(row.resolved_at),
+    status: row.cleared_at ? "cleared" : "firing",
+    firedAt: clockTime(row.first_fired_at),
+    clearedAt: row.cleared_at && clockTime(row.cleared_at),
+    message: row.message,
   }));
 }
 

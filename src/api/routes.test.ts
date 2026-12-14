@@ -112,12 +112,12 @@ test("PATCH /rules/:id turns a rule off, so the worker stops checking it", async
 
 test("PATCH /rules/:id edits only the fields sent, returns the whole rule, and clears its open alerts", async () => {
   await call("POST", "/rules", billingBacklog);
-  db.run("INSERT INTO alerts (rule_id, opened_at, last_firing_at) VALUES (1, '2026-05-26T09:30:00Z', '2026-05-26T09:30:00Z')");
+  db.run("INSERT INTO alerts (rule_id, first_fired_at, last_fired_at) VALUES (1, '2026-05-26T09:30:00Z', '2026-05-26T09:30:00Z')");
 
   const response = await call("PATCH", "/rules/1", { threshold: 20, recipient_id: "lead_2" });
   expect(response.status).toBe(200);
   expect(await response.json()).toEqual({ id: 1, ...billingBacklog, threshold: 20, recipient_id: "lead_2", alert_per: "rule" });
-  expect(db.query("SELECT COUNT(*) AS count FROM alerts WHERE resolved_at IS NULL").get()).toEqual({ count: 0 });
+  expect(db.query("SELECT COUNT(*) AS count FROM alerts WHERE cleared_at IS NULL").get()).toEqual({ count: 0 });
 });
 
 test("PATCH /rules/:id rejects an edit that makes the rule invalid, says why, and keeps the rule as it was", async () => {
@@ -146,8 +146,8 @@ test("DELETE /rules/:id removes the rule; an unknown id is a 404", async () => {
 test("GET /rules/firing lists the ids of rules with an open alert", async () => {
   await call("POST", "/rules", billingBacklog);
   await call("POST", "/rules", { ...billingBacklog, name: "Quiet rule" });
-  db.run("INSERT INTO alerts (rule_id, opened_at, last_firing_at) VALUES (1, '2026-05-26T09:30:00Z', '2026-05-26T09:30:00Z')");
-  db.run("INSERT INTO alerts (rule_id, opened_at, last_firing_at, resolved_at) VALUES (2, '2026-05-26T09:00:00Z', '2026-05-26T09:00:00Z', '2026-05-26T09:10:00Z')");
+  db.run("INSERT INTO alerts (rule_id, first_fired_at, last_fired_at) VALUES (1, '2026-05-26T09:30:00Z', '2026-05-26T09:30:00Z')");
+  db.run("INSERT INTO alerts (rule_id, first_fired_at, last_fired_at, cleared_at) VALUES (2, '2026-05-26T09:00:00Z', '2026-05-26T09:00:00Z', '2026-05-26T09:10:00Z')");
 
   expect(await (await call("GET", "/rules/firing")).json()).toEqual([1]);
 });
@@ -169,22 +169,33 @@ test("GET /events gives the newest events up to now, in plain words, oldest firs
 
 test("GET /alerts gives each alert as a card: firing or cleared, with its times", async () => {
   await call("POST", "/rules", billingBacklog);
-  db.run("INSERT INTO alerts (rule_id, opened_at, last_firing_at, notification_sent_at) VALUES (1, '2026-05-26T09:30:00Z', '2026-05-26T09:30:00Z', '2026-05-26T09:30:00Z')");
+  db.run(
+    "INSERT INTO alerts (rule_id, first_fired_at, last_fired_at, notification_sent_at, message) VALUES (1, '2026-05-26T09:30:00Z', '2026-05-26T09:30:00Z', '2026-05-26T09:30:00Z', 'Billing backlog · billing: 18 waiting · limit 15')",
+  );
 
   const response = await call("GET", "/alerts");
   expect(response.status).toBe(200);
   expect(await response.json()).toEqual([
-    { rule: "Billing backlog", subject: "", recipient: "lead_1", sent: true, status: "firing", firedAt: "09:30", clearedAt: null },
+    {
+      rule: "Billing backlog",
+      subject: "",
+      recipient: "lead_1",
+      sent: true,
+      status: "firing",
+      firedAt: "09:30",
+      clearedAt: null,
+      message: "Billing backlog · billing: 18 waiting · limit 15",
+    },
   ]);
 });
 
 test("PATCH /rules/:id that changes nothing keeps the open alert, so the lead isn't told again", async () => {
   await call("POST", "/rules", billingBacklog);
-  db.run("INSERT INTO alerts (rule_id, opened_at, last_firing_at) VALUES (1, '2026-05-26T09:30:00Z', '2026-05-26T09:30:00Z')");
+  db.run("INSERT INTO alerts (rule_id, first_fired_at, last_fired_at) VALUES (1, '2026-05-26T09:30:00Z', '2026-05-26T09:30:00Z')");
 
   expect((await call("PATCH", "/rules/1", {})).status).toBe(200);
   expect((await call("PATCH", "/rules/1", { threshold: 15 })).status).toBe(200);
-  expect(db.query("SELECT COUNT(*) AS count FROM alerts WHERE resolved_at IS NULL").get()).toEqual({ count: 1 });
+  expect(db.query("SELECT COUNT(*) AS count FROM alerts WHERE cleared_at IS NULL").get()).toEqual({ count: 1 });
 });
 
 test("PATCH /rules/:id rejects a field a rule doesn't have", async () => {

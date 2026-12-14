@@ -31,7 +31,7 @@ export function startRulesApi(db: Database, port: number) {
         GET: () => Response.json(alertCards(db, 10)),
       },
       "/rules/firing": {
-        GET: () => Response.json(db.query("SELECT DISTINCT rule_id FROM alerts WHERE resolved_at IS NULL ORDER BY rule_id").values().flat()),
+        GET: () => Response.json(db.query("SELECT DISTINCT rule_id FROM alerts WHERE cleared_at IS NULL ORDER BY rule_id").values().flat()),
       },
       "/rules/:id": {
         PATCH: async (request) => editRule(rules, Number(request.params.id), await readJson(request)),

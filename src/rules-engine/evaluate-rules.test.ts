@@ -26,6 +26,7 @@ test("a tick checks every enabled rule against the data as of now", () => {
     ["Billing agents out of adherence", false],
     ["Tier 2 agents out of adherence", false],
     ["Billing agents on long calls", false],
+    ["Tier 2 agents on long calls", false],
   ]);
   expect(results[0]!.matches).toEqual([{ subject_id: "billing", value: 18 }]);
 });

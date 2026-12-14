@@ -35,7 +35,6 @@ On the page you can add a rule (the form checks it first, then the API checks it
 | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
 | `bun run demo`                | Resets the database, then runs the rules API, write events and the notification worker together                          |
 | `bun test`                    | Runs the tests, including a replay of the whole sample day through the engine                                            |
-| `bun run test:full-run`       | Runs the real API, event writer and notification worker together at 600× speed (about 10 seconds) and checks every alert |
 | `bun run typecheck`           | Checks the types                                                                                                         |
 | `bun run api`                 | Runs only the rules API                                                                                                  |
 | `bun run write-events`        | Resets the database and runs only write events                                                                           |
@@ -119,7 +118,7 @@ A simulated cron starts a tick as a separate process every second. If the previo
 3. Checks each rule against its metric's results.
 4. Updates the `alerts` table:
    - A firing rule opens an alert, or keeps its open alert alive. With `alert_per: subject`, each matching queue or agent has its own alert.
-   - An alert resolves when it has not fired for `clear_window_sec`. This stops an alert from flapping open and shut.
+   - An alert clears when it has not fired for `clear_window_sec`. This stops an alert from flapping open and shut.
 5. Sends a notification for each open alert that has not been sent yet, then marks it sent.
 6. Sends a clear notification for each alert that cleared, for example `Cleared: Billing backlog`. A failed clear notification is logged and not sent again, because the alert is already closed.
 

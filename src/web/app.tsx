@@ -1,11 +1,20 @@
 // The rules page: every rule, a form to add one, and the live events and alerts. Queues, agents and leads come from data/directory.json. The API does the full validation; the form catches the obvious mistakes first.
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { DataTable } from "./data-table.tsx";
 import type { Rule } from "../rules-engine/rules.ts";
 import directory from "../../data/directory.json"; // the queues, agents and leads to pick from
 
 type Metric = { name: string; label: string; subject: "queue" | "agent" };
 type FeedEvent = { time: string; kind: string; text: string };
-type AlertCard = { rule: string; subject: string; recipient: string; status: "firing" | "cleared"; firedAt: string; clearedAt: string | null };
+type AlertCard = {
+  rule: string;
+  subject: string;
+  recipient: string;
+  status: "firing" | "cleared";
+  firedAt: string;
+  clearedAt: string | null;
+  message: string | null; // what the recipient was told; empty until it is sent
+};
 
 const REFRESH_MS = 1000;
 const KIND_COLORS: Record<string, string> = { queue: "#4aa3ff", agent: "#c77dff", adherence: "#f0b429" }; // one color per event type
@@ -65,7 +74,7 @@ export function App() {
   }
 
   return (
-    <main className="container">
+    <main className="container page">
       <nav>
         <ul>
           <li>
@@ -84,88 +93,124 @@ export function App() {
         ref={addDialog}
         onClick={(event) => event.target === addDialog.current && addDialog.current.close()} // a click outside the form closes it
       >
-        <article>
-          <h2>Add a rule</h2>
-          <AddRuleForm
-            key={formKey}
-            metrics={metrics}
-            onAdded={() => {
-              addDialog.current?.close();
-              loadRules();
-            }}
-            onCancel={() => addDialog.current?.close()}
-          />
+        <article className="scrolling-modal">
+          <header>
+            <button aria-label="Close" rel="prev" onClick={() => addDialog.current?.close()} />
+            <strong>Add a rule</strong>
+          </header>
+          <div className="scrolling-modal-body">
+            <AddRuleForm
+              key={formKey}
+              metrics={metrics}
+              onAdded={() => {
+                addDialog.current?.close();
+                loadRules();
+              }}
+              onCancel={() => addDialog.current?.close()}
+            />
+          </div>
         </article>
       </dialog>
     </main>
   );
 }
 
-/** The newest events and alerts, refreshed every second. */
+/** The newest events and alerts, refreshed every second. Both tables stay scrolled to the newest row. */
 function LiveFeed() {
   const { now, events } = usePolled<{ now: string | null; events: FeedEvent[] }>("/events", { now: null, events: [] });
   const alerts = usePolled<AlertCard[]>("/alerts", []);
+  const [openAlert, setOpenAlert] = useState<AlertCard | null>(null);
 
   return (
-    <div className="grid">
-      <article>
-        <header>Events{now && ` · now ${now.slice(11, 16)}`}</header>
-        {events.length === 0 ? (
-          <p>No events yet.</p>
-        ) : (
-          <table>
-            <tbody>
-              {events.map((event, index) => (
-                <tr key={index}>
-                  <td>{event.time}</td>
-                  <td style={{ color: KIND_COLORS[event.kind] }}>{event.kind}</td>
-                  <td>{event.text}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </article>
-      <article>
-        <header>Alerts</header>
-        {alerts.length === 0 ? (
-          <p>No alerts yet.</p>
-        ) : (
-          <table>
-            <thead>
-              <tr>
-                <th>Status</th>
-                <th>Rule</th>
-                <th>Notify</th>
-                <th>Fired</th>
-                <th>Cleared</th>
-              </tr>
-            </thead>
-            <tbody>
-              {alerts.map((alert, index) => (
-                <tr key={index}>
-                  <td>{alert.status === "firing" ? <mark>FIRING</mark> : "cleared"}</td>
-                  <td>
-                    {alert.rule}
-                    {alert.subject && <small> ({alert.subject})</small>}
-                  </td>
-                  <td>{alert.recipient}</td>
-                  <td>{alert.firedAt}</td>
-                  <td>{alert.clearedAt ?? "—"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </article>
+    <div className="grid live-feed">
+      <DataTable
+        className="panel"
+        title={`Events${now ? ` · now ${now.slice(11, 16)}` : ""}`}
+        rows={events}
+        emptyText="No events yet."
+        followNewRows
+        columns={[
+          { header: "Time", cell: (event) => event.time },
+          { header: "Type", cell: (event) => <span style={{ color: KIND_COLORS[event.kind] }}>{event.kind}</span> },
+          { header: "Event", cell: (event) => event.text },
+        ]}
+      />
+      <DataTable
+        className="panel"
+        title="Alerts"
+        rows={alerts}
+        emptyText="No alerts yet."
+        followNewRows
+        onRowClick={setOpenAlert}
+        columns={[
+          { header: "Status", cell: (alert) => (alert.status === "firing" ? <mark>FIRING</mark> : "cleared") },
+          {
+            header: "Rule",
+            cell: (alert) => (
+              <>
+                {alert.rule}
+                {alert.subject && <small> ({alert.subject})</small>}
+              </>
+            ),
+          },
+          { header: "Notify", cell: (alert) => alert.recipient },
+          { header: "Fired", cell: (alert) => alert.firedAt },
+          { header: "Cleared", cell: (alert) => alert.clearedAt ?? "—" },
+        ]}
+      />
+      {openAlert && <AlertDetails alert={openAlert} onClose={() => setOpenAlert(null)} />}
     </div>
+  );
+}
+
+/** A modal with one alert's details, including the message the recipient got. */
+function AlertDetails({ alert, onClose }: { alert: AlertCard; onClose: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => dialog.current?.showModal(), []);
+
+  return (
+    <dialog
+      ref={dialog}
+      onClose={onClose}
+      onClick={(event) => event.target === dialog.current && dialog.current.close()} // a click outside closes it
+    >
+      <article>
+        <header>
+          <button aria-label="Close" rel="prev" onClick={() => dialog.current?.close()} />
+          <strong>
+            {alert.rule}
+            {alert.subject && ` (${alert.subject})`}
+          </strong>
+        </header>
+        <table>
+          <tbody>
+            <tr>
+              <th>Status</th>
+              <td>{alert.status === "firing" ? <mark>FIRING</mark> : "cleared"}</td>
+            </tr>
+            <tr>
+              <th>Notified</th>
+              <td>{alert.recipient}</td>
+            </tr>
+            <tr>
+              <th>Fired</th>
+              <td>{alert.firedAt}</td>
+            </tr>
+            <tr>
+              <th>Cleared</th>
+              <td>{alert.clearedAt ?? "—"}</td>
+            </tr>
+          </tbody>
+        </table>
+        <h6>Message sent</h6>
+        {alert.message ? <blockquote>{alert.message}</blockquote> : <p>Not sent yet. The next tick tries again.</p>}
+      </article>
+    </dialog>
   );
 }
 
 function RulesTable(props: { rules: Rule[]; metrics: Metric[]; firingIds: number[]; onDeleted: () => void }) {
   const { rules, metrics, firingIds, onDeleted } = props;
-  const [hoveredId, setHoveredId] = useState<number | null>(null); // the row under the mouse shows its delete button
-  if (rules.length === 0) return <p>No rules yet.</p>;
 
   async function deleteRule(rule: Rule) {
     if (!confirm(`Delete the rule "${rule.name}" and its alerts?`)) return;
@@ -174,53 +219,44 @@ function RulesTable(props: { rules: Rule[]; metrics: Metric[]; firingIds: number
   }
 
   const labelOf = (metricName: string) => metrics.find((metric) => metric.name === metricName)?.label ?? metricName;
+  const isFiring = (rule: Rule) => firingIds.includes(rule.id);
   return (
-    <table>
-      <thead>
-        <tr>
-          <th />
-          <th>Name</th>
-          <th>Condition</th>
-          <th>Watches</th>
-          <th>Notify</th>
-          <th>Alert per</th>
-          <th>Status</th>
-          <th />
-        </tr>
-      </thead>
-      <tbody>
-        {rules.map((rule) => {
-          const firing = firingIds.includes(rule.id);
-          return (
-            <tr key={rule.id} onMouseEnter={() => setHoveredId(rule.id)} onMouseLeave={() => setHoveredId(null)}>
-              <td title={firing ? "firing" : "not firing"}>{firing ? "🔴" : "⚪"}</td>
-              <td>{rule.name}</td>
-              <td>
-                {labelOf(rule.metric)} {rule.operator} {rule.threshold}
-                {rule.at_least > 1 && ` (at least ${rule.at_least})`}
-              </td>
-              <td>
-                {SUBJECT_TEXT[subjectOf(metrics, rule.metric)].plural}: {rule.subjects.join(", ")}
-              </td>
-              <td>{rule.recipient_id}</td>
-              <td>{rule.alert_per}</td>
-              <td>{rule.enabled ? "on" : "off"}</td>
-              <td>
-                <a
-                  href="#"
-                  aria-label={`delete ${rule.name}`}
-                  title="Delete rule"
-                  style={{ visibility: hoveredId === rule.id ? "visible" : "hidden" }} // always there, so the table doesn't shift on hover
-                  onClick={(event) => (event.preventDefault(), deleteRule(rule))}
-                >
-                  🗑
-                </a>
-              </td>
-            </tr>
-          );
-        })}
-      </tbody>
-    </table>
+    <DataTable
+      className="rules-table"
+      rows={rules}
+      rowKey={(rule) => rule.id}
+      emptyText="No rules yet."
+      columns={[
+        { header: "", cell: (rule) => <span title={isFiring(rule) ? "firing" : "not firing"}>{isFiring(rule) ? "🔴" : "⚪"}</span> },
+        { header: "Name", cell: (rule) => rule.name },
+        {
+          header: "Condition",
+          cell: (rule) => (
+            <>
+              {labelOf(rule.metric)} {rule.operator} {rule.threshold}
+              {rule.at_least > 1 && ` (at least ${rule.at_least})`}
+            </>
+          ),
+        },
+        { header: "Watches", cell: (rule) => `${SUBJECT_TEXT[subjectOf(metrics, rule.metric)].plural}: ${rule.subjects.join(", ")}` },
+        { header: "Notify", cell: (rule) => rule.recipient_id },
+        { header: "Alert per", cell: (rule) => rule.alert_per },
+        { header: "Status", cell: (rule) => (rule.enabled ? "on" : "off") },
+        {
+          header: "",
+          cell: (rule) => (
+            // always there but hidden until hover (see app.css), so the table doesn't shift
+            <a
+              href="#"
+              className="delete-rule"
+              aria-label={`delete ${rule.name}`}
+              title="Delete rule"
+              onClick={(event) => (event.preventDefault(), deleteRule(rule))}
+            />
+          ),
+        },
+      ]}
+    />
   );
 }
 

@@ -18,7 +18,7 @@ export function runTick(
   send: Send,
 ): { notified: AlertUpdate[]; failed: AlertUpdate[]; cleared: AlertUpdate[]; clearFailed: AlertUpdate[]; broken: BrokenRule[] } {
   const evaluated = evaluateRules(db, now);
-  const { toNotify, resolved, broken } = updateAlerts(db, evaluated.results, now);
+  const { toNotify, cleared, broken } = updateAlerts(db, evaluated.results, now);
   const notified: AlertUpdate[] = [];
   const failed: AlertUpdate[] = [];
 
@@ -26,18 +26,19 @@ export function runTick(
     const { rule, matches } = alert;
     const text = METRIC_TEXT[rule.metric];
     const details = matches.map((match) => text.value(match.subject_id, match.value)).join(", ");
+    const message = `${rule.name} · ${details} · limit ${text.threshold(rule.threshold)}`;
     try {
-      send(rule.recipient_id, `${rule.name} · ${details} · limit ${text.threshold(rule.threshold)}`, `${alert.alertId}-fired`);
+      send(rule.recipient_id, message, `${alert.alertId}-fired`);
     } catch {
       failed.push(alert);
       continue;
     }
-    markNotified(db, alert.alertId, now);
+    markNotified(db, alert.alertId, now, message);
     notified.push(alert);
   }
 
   const clearFailed: AlertUpdate[] = [];
-  for (const alert of resolved) {
+  for (const alert of cleared) {
     const { rule, subjectId } = alert;
     try {
       send(rule.recipient_id, `Cleared: ${rule.name}${subjectId ? ` (${subjectId})` : ""}`, `${alert.alertId}-cleared`);
@@ -45,5 +46,5 @@ export function runTick(
       clearFailed.push(alert);
     }
   }
-  return { notified, failed, cleared: resolved, clearFailed, broken: [...evaluated.broken, ...broken] };
+  return { notified, failed, cleared, clearFailed, broken: [...evaluated.broken, ...broken] };
 }

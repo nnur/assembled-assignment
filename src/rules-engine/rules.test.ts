@@ -98,10 +98,10 @@ test("rules table: turning a rule off clears its open alerts", () => {
   const db = emptyDb();
   const rules = new RuleStore(db);
   const id = rules.add(billingBacklog)!;
-  db.query("INSERT INTO alerts (rule_id, opened_at, last_firing_at) VALUES (?, ?, ?)").run(id, "2026-05-26T09:00:00Z", "2026-05-26T09:00:00Z");
+  db.query("INSERT INTO alerts (rule_id, first_fired_at, last_fired_at) VALUES (?, ?, ?)").run(id, "2026-05-26T09:00:00Z", "2026-05-26T09:00:00Z");
 
   expect(rules.setEnabled(id, false, new Date("2026-05-26T09:10:00Z"))).toBe(true);
-  expect(db.query("SELECT resolved_at FROM alerts").all()).toEqual([{ resolved_at: "2026-05-26T09:10:00.000Z" }]);
+  expect(db.query("SELECT cleared_at FROM alerts").all()).toEqual([{ cleared_at: "2026-05-26T09:10:00.000Z" }]);
 });
 
 test("rules table: a save that fails for a reason other than a taken name throws, instead of looking like a duplicate", () => {
@@ -120,12 +120,12 @@ test("rules table: editing a rule saves every field and clears its open alerts",
   const db = emptyDb();
   const rules = new RuleStore(db);
   const id = rules.add(billingBacklog)!;
-  db.query("INSERT INTO alerts (rule_id, opened_at, last_firing_at) VALUES (?, ?, ?)").run(id, "2026-05-26T09:00:00Z", "2026-05-26T09:00:00Z");
+  db.query("INSERT INTO alerts (rule_id, first_fired_at, last_fired_at) VALUES (?, ?, ?)").run(id, "2026-05-26T09:00:00Z", "2026-05-26T09:00:00Z");
 
   const { id: _, ...edited } = { ...billingBacklog, threshold: 20, subjects: ["billing", "vip"] };
   expect(rules.update(id, edited, new Date("2026-05-26T09:10:00Z"))).toBe("updated");
   expect(rules.get(id)).toEqual({ ...edited, id });
-  expect(db.query("SELECT resolved_at FROM alerts").all()).toEqual([{ resolved_at: "2026-05-26T09:10:00.000Z" }]);
+  expect(db.query("SELECT cleared_at FROM alerts").all()).toEqual([{ cleared_at: "2026-05-26T09:10:00.000Z" }]);
 });
 
 test("rules table: editing a rule to another rule's name, or a rule that doesn't exist, changes nothing", () => {
@@ -144,13 +144,13 @@ test("rules table: an edit that doesn't change the condition keeps the open aler
   const db = emptyDb();
   const rules = new RuleStore(db);
   const id = rules.add(billingBacklog)!;
-  db.query("INSERT INTO alerts (rule_id, opened_at, last_firing_at) VALUES (?, ?, ?)").run(id, "2026-05-26T09:00:00Z", "2026-05-26T09:00:00Z");
+  db.query("INSERT INTO alerts (rule_id, first_fired_at, last_fired_at) VALUES (?, ?, ?)").run(id, "2026-05-26T09:00:00Z", "2026-05-26T09:00:00Z");
 
   const { id: _, ...rule } = billingBacklog;
   const now = new Date("2026-05-26T09:10:00Z");
   expect(rules.update(id, rule, now)).toBe("updated");
   expect(rules.update(id, { ...rule, name: "Billing queue backlog", recipient_id: "lead_9", clear_window_sec: 600 }, now)).toBe("updated");
-  expect(db.query("SELECT resolved_at FROM alerts").all()).toEqual([{ resolved_at: null }]);
+  expect(db.query("SELECT cleared_at FROM alerts").all()).toEqual([{ cleared_at: null }]);
 });
 
 test("rules table: listing the same subjects in another order keeps the open alerts", () => {
@@ -158,10 +158,10 @@ test("rules table: listing the same subjects in another order keeps the open ale
   const rules = new RuleStore(db);
   const { id: _, ...rule } = billingBacklog;
   const id = rules.add({ ...rule, subjects: ["billing", "vip"] })!;
-  db.query("INSERT INTO alerts (rule_id, opened_at, last_firing_at) VALUES (?, ?, ?)").run(id, "2026-05-26T09:00:00Z", "2026-05-26T09:00:00Z");
+  db.query("INSERT INTO alerts (rule_id, first_fired_at, last_fired_at) VALUES (?, ?, ?)").run(id, "2026-05-26T09:00:00Z", "2026-05-26T09:00:00Z");
 
   expect(rules.update(id, { ...rule, subjects: ["vip", "billing"] }, new Date("2026-05-26T09:10:00Z"))).toBe("updated");
-  expect(db.query("SELECT resolved_at FROM alerts").all()).toEqual([{ resolved_at: null }]);
+  expect(db.query("SELECT cleared_at FROM alerts").all()).toEqual([{ cleared_at: null }]);
 });
 
 test("rules table: deleting a rule removes it and its alerts, and an unknown id changes nothing", () => {
@@ -170,7 +170,7 @@ test("rules table: deleting a rule removes it and its alerts, and an unknown id 
   const { id: _, ...rule } = billingBacklog;
   const id = rules.add(rule)!;
   const otherId = rules.add({ ...rule, name: "Other" })!;
-  const openAlert = db.query("INSERT INTO alerts (rule_id, opened_at, last_firing_at) VALUES (?, '2026-05-26T09:00:00Z', '2026-05-26T09:00:00Z')");
+  const openAlert = db.query("INSERT INTO alerts (rule_id, first_fired_at, last_fired_at) VALUES (?, '2026-05-26T09:00:00Z', '2026-05-26T09:00:00Z')");
   openAlert.run(id);
   openAlert.run(otherId);
 

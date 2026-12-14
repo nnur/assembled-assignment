@@ -44,7 +44,7 @@ const subjects = (alerts: { subjectId: string }[]) => alerts.map(({ subjectId })
 test("a firing rule needs a notification once, not every tick", () => {
   const { toNotify } = tick("09:30:00", true);
   expect(names(toNotify)).toEqual(["Billing backlog"]);
-  markNotified(db, toNotify[0]!.alertId, at("09:30:00"));
+  markNotified(db, toNotify[0]!.alertId, at("09:30:00"), "message");
   expect(tick("09:31:00", true).toNotify).toEqual([]);
 });
 
@@ -55,25 +55,25 @@ test("if the notification was never marked sent, the next tick asks again", () =
 
 test("the alert stays open until the rule has stopped firing for its clear window", () => {
   tick("09:30:00", true);
-  expect(tick("09:34:59", false).resolved).toEqual([]);
-  expect(names(tick("09:35:00", false).resolved)).toEqual(["Billing backlog"]);
+  expect(tick("09:34:59", false).cleared).toEqual([]);
+  expect(names(tick("09:35:00", false).cleared)).toEqual(["Billing backlog"]);
 });
 
 test("firing again during the clear window starts the window over", () => {
   tick("09:30:00", true);
   tick("09:33:00", true);
-  expect(tick("09:35:00", false).resolved).toEqual([]);
-  expect(names(tick("09:38:00", false).resolved)).toEqual(["Billing backlog"]);
+  expect(tick("09:35:00", false).cleared).toEqual([]);
+  expect(names(tick("09:38:00", false).cleared)).toEqual(["Billing backlog"]);
 });
 
 test("after an alert clears, firing again needs a new notification", () => {
-  markNotified(db, tick("09:30:00", true).toNotify[0]!.alertId, at("09:30:00"));
+  markNotified(db, tick("09:30:00", true).toNotify[0]!.alertId, at("09:30:00"), "message");
   tick("09:35:00", false);
   expect(names(tick("10:00:00", true).toNotify)).toEqual(["Billing backlog"]);
 });
 
 test("a rule that never fired has nothing to notify or clear", () => {
-  expect(tick("09:30:00", false)).toEqual({ toNotify: [], resolved: [], broken: [] });
+  expect(tick("09:30:00", false)).toEqual({ toNotify: [], cleared: [], broken: [] });
 });
 
 test("an alert covers the whole rule, so its subject is empty", () => {
@@ -90,14 +90,14 @@ test("one alert per subject: each agent gets its own notification, naming only t
 });
 
 test("one alert per subject: a second agent going out is told on its own, the first is not repeated", () => {
-  markNotified(db, tickAgents("09:30:00", "a_07").toNotify[0]!.alertId, at("09:30:00"));
+  markNotified(db, tickAgents("09:30:00", "a_07").toNotify[0]!.alertId, at("09:30:00"), "message");
   expect(subjects(tickAgents("09:40:00", "a_07", "a_19").toNotify)).toEqual(["a_19"]);
 });
 
 test("one alert per subject: each agent's alert clears on its own", () => {
   tickAgents("09:30:00", "a_07", "a_19");
   tickAgents("09:31:00", "a_19");
-  expect(tickAgents("09:34:59", "a_19").resolved).toEqual([]);
-  expect(subjects(tickAgents("09:35:00", "a_19").resolved)).toEqual(["a_07"]);
-  expect(db.query("SELECT subject_id FROM alerts WHERE resolved_at IS NULL").all()).toEqual([{ subject_id: "a_19" }]);
+  expect(tickAgents("09:34:59", "a_19").cleared).toEqual([]);
+  expect(subjects(tickAgents("09:35:00", "a_19").cleared)).toEqual(["a_07"]);
+  expect(db.query("SELECT subject_id FROM alerts WHERE cleared_at IS NULL").all()).toEqual([{ subject_id: "a_19" }]);
 });

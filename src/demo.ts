@@ -1,28 +1,47 @@
-// Starts the rules API, creates the example rules through it, then starts the event writer and the
-// notification worker. All three share one start time, so their simulated clocks match. Opens the rules page
-// in the browser. Each program's own output goes to data/logs/. Ctrl-C stops all three.
+// Runs the rules API, event writer and notification worker on one shared clock, and opens the rules page.
+// It empties the database only once its API is listening, so a demo on a busy port changes nothing.
 import type { Subprocess } from "bun";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { closeSync, mkdirSync, openSync, readFileSync } from "node:fs";
+import { openDatabase } from "./db/database.ts";
+import { migrate } from "./db/migrate.ts";
 
 const API_URL = `http://localhost:${process.env.API_PORT ?? 3000}`;
 const EXAMPLE_RULES = "data/rules.json";
-const LOG_FOLDER = "data/logs";
+const LOG_FOLDER = process.env.LOG_FOLDER ?? "data/logs";
+const API_READY_LINE = "rules API on"; // what src/api/server.ts prints once it is listening
 const running: Subprocess[] = [];
 
-function start(path: string, logName: string): void {
+function start(path: string, logName: string): { program: Subprocess; logPath: string } {
   const logPath = `${LOG_FOLDER}/${logName}.log`;
-  writeFileSync(logPath, ""); // a fresh log each run
-  const log = Bun.file(logPath);
-  running.push(Bun.spawn([process.execPath, path], { env: process.env, stdout: log, stderr: log }));
+  // A fresh log each run. Output and errors share one file handle, so neither writes over the other.
+  const log = openSync(logPath, "w");
+  const program = Bun.spawn([process.execPath, path], { env: process.env, stdout: log, stderr: log });
+  closeSync(log); // the program has its own copy
+  running.push(program);
+  return { program, logPath };
 }
 
-async function waitForApi(): Promise<void> {
+/** Waits until our own API says it is listening. If it exits first, fails with its error. */
+async function waitForApi({ program, logPath }: { program: Subprocess; logPath: string }): Promise<void> {
   for (let attempt = 0; attempt < 50; attempt++) {
-    const ready = await fetch(`${API_URL}/metrics`).then((response) => response.ok, () => false);
-    if (ready) return;
+    const log = readFileSync(logPath, "utf8");
+    if (log.includes(API_READY_LINE)) return;
+    if (program.exitCode !== null) throw new Error(`The rules API could not start:\n${log.trim()}`);
     await Bun.sleep(100);
   }
   throw new Error(`rules API did not start at ${API_URL}`);
+}
+
+/** Empties the database: drops every table and creates them again. Keeps the file, which the API already has open. */
+function resetDatabase(): void {
+  const db = openDatabase();
+  db.run("PRAGMA foreign_keys = OFF"); // so tables can be dropped in any order
+  const tables = db.query("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").values().flat();
+  db.transaction(() => {
+    for (const table of tables) db.run(`DROP TABLE "${table}"`);
+  })();
+  migrate(db);
+  db.close();
 }
 
 async function createExampleRules(): Promise<void> {
@@ -43,8 +62,8 @@ process.on("SIGTERM", () => stop());
 try {
   mkdirSync(LOG_FOLDER, { recursive: true });
   process.env.PROCESS_START_TIME = new Date().toISOString();
-  start("src/api/server.ts", "api");
-  await waitForApi();
+  await waitForApi(start("src/api/server.ts", "api"));
+  resetDatabase();
   await createExampleRules();
 
   start("src/write-events/write-events.ts", "write-events");

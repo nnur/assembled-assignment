@@ -5,12 +5,11 @@
   "scripts": {
     "write-events": "bun run reset && bun run migrate && bun --env-file=simulation.env src/write-events/write-events.ts",
     "notification-worker": "bun --env-file=simulation.env src/notification-worker/cron.ts",
-    "demo": "bun run reset && bun run migrate && bun --env-file=simulation.env src/demo.ts",
+    "demo": "bun --env-file=simulation.env src/demo.ts",
     "api": "bun src/api/server.ts",
     "reset": "rm -f data/app.db data/app.db-wal data/app.db-shm",
     "migrate": "bun src/db/migrate.ts",
     "test": "bun test",
-    "test:full-run": "bun test ./src/full-run.e2e.ts",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {

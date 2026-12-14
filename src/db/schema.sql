@@ -65,10 +65,11 @@ CREATE TABLE IF NOT EXISTS alerts (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   rule_id INTEGER NOT NULL REFERENCES rules(id),
   subject_id TEXT NOT NULL DEFAULT '', -- empty = the whole rule; else the queue or agent id, for rules with alert_per = 'subject'
-  opened_at TEXT NOT NULL,
-  last_firing_at TEXT NOT NULL, -- the clear window counts from here
+  first_fired_at TEXT NOT NULL,
+  last_fired_at TEXT NOT NULL, -- the clear window counts from here
   notification_sent_at TEXT, -- empty until the message goes out, so a failed send is retried
-  resolved_at TEXT
+  message TEXT, -- what the recipient was told, saved when it goes out
+  cleared_at TEXT
 );
 -- At most one open alert per rule and subject, even if two ticks overlap.
-CREATE UNIQUE INDEX IF NOT EXISTS one_open_alert_per_subject ON alerts (rule_id, subject_id) WHERE resolved_at IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS one_open_alert_per_subject ON alerts (rule_id, subject_id) WHERE cleared_at IS NULL;

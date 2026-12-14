@@ -105,5 +105,22 @@
     "recipient_id": "lead_1",
     "enabled": true,
     "alert_per": "subject"
+  },
+  {
+    "name": "Tier 2 agents on long calls",
+    "metric": "seconds_on_call",
+    "subjects": [
+      "a_11",
+      "a_23",
+      "a_42",
+      "a_88"
+    ],
+    "operator": ">",
+    "threshold": 2700,
+    "at_least": 1,
+    "clear_window_sec": 300,
+    "recipient_id": "lead_2",
+    "enabled": true,
+    "alert_per": "subject"
   }
 ]

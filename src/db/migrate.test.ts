@@ -36,5 +36,5 @@ test("creates indexes for the metric queries", () => {
 test("foreign keys are on: an alert must belong to a rule that exists", () => {
   const db = openDatabase(":memory:");
   migrate(db);
-  expect(() => db.run("INSERT INTO alerts (rule_id, opened_at, last_firing_at) VALUES (99, 't', 't')")).toThrow("FOREIGN KEY constraint failed");
+  expect(() => db.run("INSERT INTO alerts (rule_id, first_fired_at, last_fired_at) VALUES (99, 't', 't')")).toThrow("FOREIGN KEY constraint failed");
 });

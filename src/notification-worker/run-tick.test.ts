@@ -147,3 +147,23 @@ test("a notification says each subject's value with its unit, and the rule's lim
 
   expect(sent).toEqual(["Billing backlog · billing: 18 waiting · limit 15", "Agents out · a_19: out 11m, a_31: out 12m · limit 10m"]);
 });
+
+test("the message sent is saved on its alert, so the rules page can show it; a failed send saves nothing", () => {
+  const store = new EventStore(":memory:");
+  migrate(store.db);
+  const rules = new RuleStore(store.db);
+  const rule = { metric: "tickets_waiting", operator: ">", threshold: 15, at_least: 1, clear_window_sec: 300, recipient_id: "lead_1", enabled: true, alert_per: "rule" } as const;
+  rules.add({ ...rule, name: "Billing backlog", subjects: ["billing"] });
+  rules.add({ ...rule, name: "Tier 2 backlog", subjects: ["tier_2"] });
+  store.insert(billingSnapshot("e1", "09:30:00", 18), at("09:30:00"));
+  store.insert({ event_id: "e2", ts: at("09:30:00"), type: "queue_snapshot", queue_id: "tier_2", tickets_waiting: 20 } as RawEvent, at("09:30:00"));
+
+  runTick(store.db, new Date(at("09:30:00")), (_recipientId, message) => {
+    if (message.startsWith("Tier 2")) throw new Error("Slack is down");
+  });
+
+  expect(store.db.query("SELECT rules.name, alerts.message FROM alerts JOIN rules ON rules.id = alerts.rule_id ORDER BY alerts.id").all()).toEqual([
+    { name: "Billing backlog", message: "Billing backlog · billing: 18 waiting · limit 15" },
+    { name: "Tier 2 backlog", message: null },
+  ]);
+});

@@ -17,7 +17,7 @@ export type Rule = {
   operator: keyof typeof compare;
   threshold: number;
   at_least: number; // how many subjects must match before it fires
-  clear_window_sec: number; // seconds the condition must stay false before the alert resolves
+  clear_window_sec: number; // seconds the condition must stay false before the alert clears
   recipient_id: string;
   enabled: boolean;
   alert_per: "rule" | "subject"; // one alert for the whole rule, or one per matching queue or agent
@@ -132,7 +132,7 @@ export class RuleStore {
   }
 
   private clearOpenAlerts(ruleId: number, now: Date) {
-    this.db.query("UPDATE alerts SET resolved_at = ? WHERE rule_id = ? AND resolved_at IS NULL").run(now.toISOString(), ruleId);
+    this.db.query("UPDATE alerts SET cleared_at = ? WHERE rule_id = ? AND cleared_at IS NULL").run(now.toISOString(), ruleId);
   }
 }
 
