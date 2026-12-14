@@ -27,7 +27,7 @@ The demo runs three services:
 
 It creates the example rules through the API, then opens the rules page (`src/web/`, React with [Pico CSS](https://picocss.com)) at http://localhost:3000. The page lists the rules, with a red dot on each rule that is firing. Below the rules, it shows the newest events and alerts. It refreshes every second.
 
-On the page you can add a rule (the form checks it first, then the API checks it fully) and delete a rule. The Restart button starts the demo over: the clock goes back to the start of the day, and the rules, events and alerts reset.
+On the page you can add a rule (the form checks it first, then the API checks it fully) and delete a rule.
 
 ### Commands
 
@@ -153,7 +153,6 @@ Notifications go to a mock notifier, which prints them to the console for now.
 | `DELETE /rules/:id`| Deletes a rule and its alerts. 404 if there is no such rule                                                                                                                                                                                                                                       |
 | `GET /events`      | The newest events up to the simulated time now, for the rules page                                                                                                                                                                                                                                |
 | `GET /alerts`      | The newest alerts, firing or cleared, for the rules page                                                                                                                                                                                                                                          |
-| `POST /demo/restart`| Starts the demo over. Only under `bun run demo`; otherwise 404                                                                                                                                                                                                                                    |
 
 The API checks that a rule makes sense. The engine runs any valid rule.
 

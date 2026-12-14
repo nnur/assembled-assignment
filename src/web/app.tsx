@@ -24,20 +24,6 @@ function usePolled<T>(path: string, initial: T): T {
   return value;
 }
 
-const sleep = (milliseconds: number) => new Promise((resolve) => setTimeout(resolve, milliseconds));
-
-/** Asks the demo to start over, waits for the old API to stop and the new one to have its rules, then reloads the page. */
-async function restartDemo() {
-  if (!confirm("Restart the demo? The clock goes back to the start of the day, and the rules, events and alerts reset.")) return;
-  const response = await fetch("/demo/restart", { method: "POST" });
-  if (!response.ok) return alert("Restart only works when the API runs under bun run demo.");
-  const apiAnswers = () => fetch("/metrics").then((response) => response.ok, () => false);
-  const hasRules = () => getJson("/rules").then((rules: Rule[]) => rules.length > 0, () => false);
-  while (await apiAnswers()) await sleep(200);
-  while (!(await hasRules())) await sleep(200);
-  location.reload();
-}
-
 /** Whether a metric is about queues or agents. */
 const subjectOf = (metrics: Metric[], metricName: string) => metrics.find((metric) => metric.name === metricName)?.subject ?? "queue";
 
@@ -87,11 +73,6 @@ export function App() {
           </li>
         </ul>
         <ul>
-          <li>
-            <button className="secondary" onClick={restartDemo}>
-              Restart
-            </button>
-          </li>
           <li>
             <button onClick={openAddForm}>Add rule</button>
           </li>

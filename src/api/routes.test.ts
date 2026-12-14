@@ -232,13 +232,3 @@ test("POST /rules that fails to save for another reason is a 500 that says so, n
   expect((await response.json()).errors).toEqual(["could not save the rule, please try again"]);
   expect(errorLogged).toBe(true);
 });
-
-test("POST /demo/restart asks the demo to restart; without the demo it is a 404", async () => {
-  expect((await call("POST", "/demo/restart")).status).toBe(404);
-
-  server.stop(true);
-  let restartRequests = 0;
-  server = startRulesApi(db, 0, { onRestart: () => restartRequests++ });
-  expect((await call("POST", "/demo/restart")).status).toBe(202);
-  expect(restartRequests).toBe(1);
-});
