@@ -53,6 +53,7 @@ test("each rule shows its condition, its worst subject right now, and whether it
     ["tier_2 over SLA by > 0s", "queue tier_2: 4m under SLA · limit 0s"],
     ["any of 4 agents out of adherence for > 10m", "agent a_07: in adherence · limit 10m"],
     ["any of 4 agents out of adherence for > 10m", "agent a_11: in adherence · limit 10m"],
+    ["any of 4 agents on one call for > 45m", "agent a_42: on a call 23m · limit 45m"],
   ]);
   expect(ruleStatuses(db, new Date("2026-05-26T10:21:40.000Z"))[5]?.current).toBe("agent a_88: out 21m 40s · limit 10m");
 });

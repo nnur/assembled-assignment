@@ -35,7 +35,7 @@ test("a rule turned off and back on alerts again for a new breach", () => {
   rules.setEnabled(id, true, new Date(at("12:00:00")));
   runTick(store.db, new Date(at("12:00:00")), send);
 
-  expect(sent).toEqual(["Billing backlog: billing at 20", "Billing backlog: billing at 25"]);
+  expect(sent).toEqual(["Billing backlog · billing: 20 waiting · limit 15", "Billing backlog · billing: 25 waiting · limit 15"]);
 });
 
 test("a clear message that fails to send is reported, and not sent again", () => {
@@ -66,7 +66,7 @@ test("a clear message that fails to send is reported, and not sent again", () =>
   runTick(store.db, new Date(at("09:02:00")), (_recipientId, message) => void sent.push(message));
 
   expect(clearFailed.map((alert) => alert.rule.name)).toEqual(["Billing backlog"]);
-  expect(sent).toEqual(["Billing backlog: billing at 20"]);
+  expect(sent).toEqual(["Billing backlog · billing: 20 waiting · limit 15"]);
 });
 
 test("each notification carries an idempotency key: the alert id plus fired or cleared", () => {
@@ -95,4 +95,55 @@ test("each notification carries an idempotency key: the alert id plus fired or c
   runTick(store.db, new Date(at("09:02:00")), send);
 
   expect(keys).toEqual(["1-fired", "1-cleared", "2-fired"]);
+});
+
+test("a rule that throws is reported, and every other rule still runs", () => {
+  const store = new EventStore(":memory:");
+  migrate(store.db);
+  const rules = new RuleStore(store.db);
+  const rule = (name: string, queue: string, clearWindowSec: number) => ({
+    name,
+    metric: "tickets_waiting" as const,
+    subjects: [queue],
+    operator: ">" as const,
+    threshold: 15,
+    at_least: 1,
+    clear_window_sec: clearWindowSec,
+    recipient_id: "lead_1",
+    enabled: true,
+    alert_per: "rule" as const,
+  });
+  rules.add(rule("Huge clear window", "billing", 9_000_000_000_000)); // clearing it makes an invalid date
+  rules.add(rule("Tier 2 backlog", "tier_2", 300));
+  store.db.run("INSERT INTO rules (name, metric, subjects, operator, threshold, at_least, clear_window_sec, recipient_id, enabled) VALUES ('Unknown metric', 'no_such_metric', '[\"billing\"]', '>', 0, 1, 0, 'lead_1', 1)");
+  const sent: string[] = [];
+  const send = (_recipientId: string, message: string) => void sent.push(message);
+
+  store.insert(billingSnapshot("e1", "09:00:00", 20), at("09:00:00"));
+  runTick(store.db, new Date(at("09:00:00")), send);
+  store.insert(billingSnapshot("e2", "09:01:00", 2), at("09:01:00"));
+  store.insert({ event_id: "e3", ts: at("09:01:00"), type: "queue_snapshot", queue_id: "tier_2", tickets_waiting: 30 } as RawEvent, at("09:01:00"));
+  const { broken } = runTick(store.db, new Date(at("09:01:00")), send);
+
+  expect(sent).toEqual(["Huge clear window · billing: 20 waiting · limit 15", "Tier 2 backlog · tier_2: 30 waiting · limit 15"]);
+  expect(broken.map(({ rule }) => rule.name).sort()).toEqual(["Huge clear window", "Unknown metric"]);
+});
+
+test("a notification says each subject's value with its unit, and the rule's limit", () => {
+  const store = new EventStore(":memory:");
+  migrate(store.db);
+  const rules = new RuleStore(store.db);
+  const rule = { operator: ">", at_least: 1, clear_window_sec: 300, recipient_id: "lead_1", enabled: true, alert_per: "rule" } as const;
+  rules.add({ ...rule, name: "Billing backlog", metric: "tickets_waiting", subjects: ["billing"], threshold: 15 });
+  rules.add({ ...rule, name: "Agents out", metric: "seconds_out_of_adherence", subjects: ["a_19", "a_31"], threshold: 600 });
+  const adherence = (eventId: string, agentId: string, startedAt: string) =>
+    ({ event_id: eventId, ts: at("09:40:00"), type: "adherence_check", agent_id: agentId, in_violation: true, violation_started_at: at(startedAt) }) as RawEvent;
+  store.insert(billingSnapshot("e1", "09:30:00", 18), at("09:30:00"));
+  store.insert(adherence("e2", "a_19", "09:35:00"), at("09:40:00"));
+  store.insert(adherence("e3", "a_31", "09:34:00"), at("09:40:00"));
+  const sent: string[] = [];
+
+  runTick(store.db, new Date(at("09:46:00")), (_recipientId, message) => void sent.push(message));
+
+  expect(sent).toEqual(["Billing backlog · billing: 18 waiting · limit 15", "Agents out · a_19: out 11m, a_31: out 12m · limit 10m"]);
 });

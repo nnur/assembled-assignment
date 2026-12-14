@@ -1,5 +1,5 @@
 import type { Database } from "bun:sqlite";
-import type { RuleResult } from "../rules-engine/evaluate-rules.ts";
+import type { BrokenRule, RuleResult } from "../rules-engine/evaluate-rules.ts";
 import type { MetricRow } from "../rules-engine/metrics.ts";
 import type { Rule } from "../rules-engine/rules.ts";
 
@@ -10,22 +10,41 @@ export type AlertUpdate = { alertId: number; rule: Rule; subjectId: string; matc
  * Opens an alert when a rule fires, and clears it once it has not fired for the rule's clear window.
  * A rule with alert_per "subject" gets one alert per matching queue or agent, each opening and clearing on its own.
  * Returns the firing alerts that still need a notification, and the alerts that cleared.
+ * Each rule is updated in its own transaction: a rule that throws changes nothing, is returned in `broken`, and the rest still run.
  */
-export function updateAlerts(db: Database, results: RuleResult[], now: Date): { toNotify: AlertUpdate[]; resolved: AlertUpdate[] } {
+export function updateAlerts(
+  db: Database,
+  results: RuleResult[],
+  now: Date,
+): { toNotify: AlertUpdate[]; resolved: AlertUpdate[]; broken: BrokenRule[] } {
   const toNotify: AlertUpdate[] = [];
   const resolved: AlertUpdate[] = [];
+  const broken: BrokenRule[] = [];
 
   for (const result of results) {
-    const firing = firingAlerts(result);
-    for (const alert of firing) {
-      const { id, notification_sent_at } = openAlert(db, result.rule, alert.subjectId, now);
-      if (notification_sent_at === null) toNotify.push({ alertId: id, rule: result.rule, ...alert });
+    try {
+      const updates = db.transaction(() => updateRuleAlerts(db, result, now))();
+      toNotify.push(...updates.toNotify);
+      resolved.push(...updates.resolved);
+    } catch (error) {
+      broken.push({ rule: result.rule, error });
     }
-    const firingSubjects = new Set(firing.map((alert) => alert.subjectId));
-    for (const open of openAlerts(db, result.rule)) {
-      if (firingSubjects.has(open.subject_id) || !resolveAlert(db, open.id, result.rule, now)) continue;
-      resolved.push({ alertId: open.id, rule: result.rule, subjectId: open.subject_id, matches: [] });
-    }
+  }
+  return { toNotify, resolved, broken };
+}
+
+function updateRuleAlerts(db: Database, result: RuleResult, now: Date): { toNotify: AlertUpdate[]; resolved: AlertUpdate[] } {
+  const toNotify: AlertUpdate[] = [];
+  const resolved: AlertUpdate[] = [];
+  const firing = firingAlerts(result);
+  for (const alert of firing) {
+    const { id, notification_sent_at } = openAlert(db, result.rule, alert.subjectId, now);
+    if (notification_sent_at === null) toNotify.push({ alertId: id, rule: result.rule, ...alert });
+  }
+  const firingSubjects = new Set(firing.map((alert) => alert.subjectId));
+  for (const open of openAlerts(db, result.rule)) {
+    if (firingSubjects.has(open.subject_id) || !resolveAlert(db, open.id, result.rule, now)) continue;
+    resolved.push({ alertId: open.id, rule: result.rule, subjectId: open.subject_id, matches: [] });
   }
   return { toNotify, resolved };
 }

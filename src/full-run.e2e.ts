@@ -44,19 +44,24 @@ test("the real programs, run together, send each alert once and clear them", asy
     const errors = await new Response(cron.stderr).text();
     const notifications = output.split("\n").filter((line) => line.startsWith("[notify"));
     expect(errors).toBe("");
-    expect(notifications.map((line) => line.replace(/ key=\S+\]/, "]").replace(/ at -?\d+$/, ""))).toEqual([
-      "[notify lead_1] Billing backlog: billing",
-      "[notify lead_1] Billing SLA breach: billing",
-      "[notify lead_2] Tier 2 backlog: tier_2",
-      "[notify lead_1] Billing agents out of adherence: a_19",
-      "[notify lead_2] Tier 2 SLA breach: tier_2",
+    expect(notifications.map((line) => line.replace(/ key=\S+\]/, "]").replace(/ · .*$/, ""))).toEqual([
+      "[notify lead_1] Billing backlog",
+      "[notify lead_1] Billing SLA breach",
+      "[notify lead_2] Tier 2 backlog",
+      "[notify lead_1] Billing agents out of adherence",
+      "[notify lead_2] Tier 2 SLA breach",
       "[notify lead_1] Cleared: Billing backlog",
-      "[notify lead_2] Tier 2 agents out of adherence: a_88",
+      "[notify lead_2] Tier 2 agents out of adherence",
+      "[notify lead_1] Billing agents on long calls",
       "[notify lead_1] Cleared: Billing agents out of adherence (a_19)",
+      "[notify lead_1] Billing agents on long calls",
       "[notify lead_2] Cleared: Tier 2 backlog",
       "[notify lead_1] Cleared: Billing SLA breach",
       "[notify lead_2] Cleared: Tier 2 SLA breach",
-      "[notify lead_2] Tier 2 agents out of adherence: a_23",
+      "[notify lead_2] Tier 2 agents out of adherence",
+      "[notify lead_1] Cleared: Billing agents on long calls (a_31)",
+      // The clock runs past 10:30 while the last ticks finish, and a_42 has been on one call since 09:48.
+      "[notify lead_1] Billing agents on long calls",
     ]);
 
     const db = openDatabase(env.DATABASE_PATH, { readonly: true });
@@ -66,9 +71,9 @@ test("the real programs, run together, send each alert once and clear them", asy
       notification_sent_at: string | null;
       resolved_at: string | null;
     }[];
-    expect(alerts).toHaveLength(7);
+    expect(alerts).toHaveLength(10);
     expect(alerts.every((alert) => alert.notification_sent_at !== null)).toBe(true);
-    expect(alerts.filter((alert) => alert.resolved_at === null).map((alert) => alert.subject_id)).toEqual(["a_88", "a_23"]);
+    expect(alerts.filter((alert) => alert.resolved_at === null).map((alert) => alert.subject_id)).toEqual(["a_88", "a_07", "a_23", "a_42"]);
   } finally {
     api.kill();
     rmSync(folder, { recursive: true, force: true });

@@ -35,6 +35,7 @@ test("GET /metrics lists what a rule can watch", async () => {
     "tickets_waiting",
     "seconds_over_sla",
     "seconds_out_of_adherence",
+    "seconds_on_call",
   ]);
   expect(metrics[0].label).toBe("Tickets waiting in a queue");
 });
@@ -56,7 +57,7 @@ test("POST /rules rejects a rule that doesn't make sense, and says why", async (
   });
   expect(response.status).toBe(400);
   expect((await response.json()).errors).toEqual([
-    "metric must be one of: tickets_waiting, seconds_over_sla, seconds_out_of_adherence",
+    "metric must be one of: tickets_waiting, seconds_over_sla, seconds_out_of_adherence, seconds_on_call",
     "subjects must be a non-empty list of queue or agent ids",
     "threshold must be a number",
   ]);
@@ -82,6 +83,18 @@ test("POST /rules accepts one alert per subject, and rejects anything else", asy
   const response = await call("POST", "/rules", { ...billingBacklog, name: "Other", alert_per: "queue" });
   expect(response.status).toBe(400);
   expect((await response.json()).errors).toEqual(['alert_per must be "rule" or "subject"']);
+});
+
+test("POST /rules rejects one alert per subject with at_least above 1, since each subject alerts on its own", async () => {
+  const response = await call("POST", "/rules", { ...billingBacklog, subjects: ["billing", "vip"], at_least: 2, alert_per: "subject" });
+  expect(response.status).toBe(400);
+  expect((await response.json()).errors).toEqual(['alert_per "subject" needs at_least 1, because each queue or agent alerts on its own']);
+});
+
+test("POST /rules rejects the same subject listed twice", async () => {
+  const response = await call("POST", "/rules", { ...billingBacklog, subjects: ["billing", "billing"] });
+  expect(response.status).toBe(400);
+  expect((await response.json()).errors).toEqual(["subjects must not list the same id twice"]);
 });
 
 test("POST /rules rejects a second rule with the same name", async () => {
@@ -122,6 +135,28 @@ test("PATCH /rules/:id to another rule's name is a 409", async () => {
   const response = await call("PATCH", "/rules/1", { name: "VIP backlog" });
   expect(response.status).toBe(409);
   expect((await response.json()).errors).toEqual(['a rule named "VIP backlog" already exists']);
+});
+
+test("PATCH /rules/:id that changes nothing keeps the open alert, so the lead isn't told again", async () => {
+  await call("POST", "/rules", billingBacklog);
+  db.run("INSERT INTO alerts (rule_id, opened_at, last_firing_at) VALUES (1, '2026-05-26T09:30:00Z', '2026-05-26T09:30:00Z')");
+
+  expect((await call("PATCH", "/rules/1", {})).status).toBe(200);
+  expect((await call("PATCH", "/rules/1", { threshold: 15 })).status).toBe(200);
+  expect(db.query("SELECT COUNT(*) AS count FROM alerts WHERE resolved_at IS NULL").get()).toEqual({ count: 1 });
+});
+
+test("PATCH /rules/:id rejects a field a rule doesn't have", async () => {
+  await call("POST", "/rules", billingBacklog);
+  const response = await call("PATCH", "/rules/1", { thresold: 20 });
+  expect(response.status).toBe(400);
+  expect((await response.json()).errors).toEqual(['unknown field: "thresold"']);
+});
+
+test("POST /rules rejects a field a rule doesn't have", async () => {
+  const response = await call("POST", "/rules", { ...billingBacklog, colour: "red" });
+  expect(response.status).toBe(400);
+  expect((await response.json()).errors).toEqual(['unknown field: "colour"']);
 });
 
 test("PATCH /rules/:id with a body that isn't a JSON object says so", async () => {

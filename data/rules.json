@@ -88,5 +88,22 @@
     "recipient_id": "lead_2",
     "enabled": true,
     "alert_per": "subject"
+  },
+  {
+    "name": "Billing agents on long calls",
+    "metric": "seconds_on_call",
+    "subjects": [
+      "a_07",
+      "a_19",
+      "a_31",
+      "a_42"
+    ],
+    "operator": ">",
+    "threshold": 2700,
+    "at_least": 1,
+    "clear_window_sec": 300,
+    "recipient_id": "lead_1",
+    "enabled": true,
+    "alert_per": "subject"
   }
 ]

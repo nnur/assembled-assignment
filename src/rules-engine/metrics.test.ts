@@ -99,3 +99,49 @@ test("metrics ignore anything older than the look-back window", () => {
   const store = storeWith(snapshot("billing", "09:00:00", 12));
   expect(runMetric(store.db, "tickets_waiting", new Date("2026-07-26T09:00:00Z"))).toEqual([]);
 });
+
+function adherenceStore(...events: ReturnType<typeof adherenceCheck>[]) {
+  const store = new EventStore(":memory:");
+  migrate(store.db);
+  for (const e of events) store.insert(e, "2026-05-26T12:00:00Z");
+  return store;
+}
+
+test("seconds_out_of_adherence: with no violation start, counts from the first check of the current run of out checks", () => {
+  const store = adherenceStore(
+    adherenceCheck("a_23", "09:00:00", true, null), // an earlier run, ended by the check below
+    adherenceCheck("a_23", "09:30:00", false, null),
+    adherenceCheck("a_23", "10:00:00", true, null),
+    adherenceCheck("a_23", "10:10:00", true, null),
+    adherenceCheck("a_23", "10:20:00", true, null),
+  );
+  expect(runMetric(store.db, "seconds_out_of_adherence", new Date("2026-05-26T10:20:30Z"))).toEqual([{ subject_id: "a_23", value: 1230 }]);
+});
+
+test("seconds_out_of_adherence: the newest check's violation start wins when it has one", () => {
+  const store = adherenceStore(adherenceCheck("a_23", "10:00:00", true, null), adherenceCheck("a_23", "10:10:00", true, "10:05:00"));
+  expect(runMetric(store.db, "seconds_out_of_adherence", new Date("2026-05-26T10:20:00Z"))).toEqual([{ subject_id: "a_23", value: 900 }]);
+});
+
+function stateChange(agent_id: string, ts: string, new_state: string) {
+  return { event_id: `e${n++}`, type: "agent_state_change", ts: `2026-05-26T${ts}Z`, agent_id, new_state };
+}
+
+test("seconds_on_call: time since the agent's newest change to on_call, or 0 when in another state", () => {
+  const store = new EventStore(":memory:");
+  migrate(store.db);
+  for (const event of [
+    stateChange("a_11", "09:10:00", "on_call"),
+    stateChange("a_19", "09:05:00", "on_call"),
+    stateChange("a_19", "09:18:00", "available"), // the call ended
+    stateChange("a_31", "09:09:00", "on_call"),
+    stateChange("a_31", "09:20:00", "available"),
+    stateChange("a_31", "09:30:00", "on_call"), // a new call: counts from here, not from 09:09
+    stateChange("a_42", "10:30:00", "on_call"), // after now: ignored
+  ]) store.insert(event, "2026-05-26T12:00:00Z");
+  expect(runMetric(store.db, "seconds_on_call", new Date("2026-05-26T10:00:00.500Z"))).toEqual([
+    { subject_id: "a_11", value: 3000 },
+    { subject_id: "a_19", value: 0 },
+    { subject_id: "a_31", value: 1800 },
+  ]);
+});

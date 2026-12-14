@@ -50,9 +50,9 @@ bun run rules
 
 ### In scope
 
-- **Audience:** mostly focused on team leads and metrics that would be relevant to them
+- **Audience:** mostly focused on team leads and metrics that would be relevant to them. We chose team leads because they monitor day-to-day operations, so they would find the notification system most useful.
 - **Rules:** a way to configure rules through an api and check if they should fire
-- **Three metrics:** tickets waiting, seconds over SLA, and seconds out of adherence
+- **Four metrics:** tickets waiting, seconds over SLA, seconds out of adherence, and seconds on the current call
 - **Notification worker:** runs every tick, queries rules, checks if they match and fires notifications
 - **Event replay** with a simulated clock, so a 90-minute day runs in about 1.5 minutes.
 
@@ -141,10 +141,11 @@ Notifications go to a mock notifier, which prints them to the console for now.
   - `tickets_waiting`: tickets waiting in each queue.
   - `seconds_over_sla`: each queue's longest wait minus its SLA target. Above 0 means the queue is breaching.
   - `seconds_out_of_adherence`: how long each agent has been out of adherence. 0 means in adherence.
+  - `seconds_on_call`: how long each agent has been on their current call. 0 means not on a call. The example rule "Billing agents on long calls" uses it for the spec's "on a single call for over 45 minutes".
 - **A rule** says: tell `recipient_id` when at least `at_least` of `subjects` have `metric operator threshold`. For example: tell `lead_1` when `billing` has `tickets_waiting > 15`.
 - **`alert_per`** sets how many alerts a rule makes:
   - `rule` (the default): one alert for the whole rule. Its message lists every match.
-  - `subject`: one alert per matching queue or agent. Each one opens, notifies and clears on its own. The example adherence rules use this, so a second agent going out of adherence gets its own message.
+  - `subject`: one alert per matching queue or agent. Each one opens, notifies and clears on its own. It needs `at_least: 1`. The example adherence rules use this, so a second agent going out of adherence gets its own message.
 
 #### Rules API (`src/api/`)
 
@@ -153,7 +154,7 @@ Notifications go to a mock notifier, which prints them to the console for now.
 | `GET /metrics`     | Lists the metrics a rule can use                                                                                                                                                   |
 | `GET /rules`       | Lists every rule                                                                                                                                                                   |
 | `POST /rules`      | Creates a rule. Returns 400 with every problem found, 409 if the name is taken, or 500 if it could not be saved                                                                    |
-| `PATCH /rules/:id` | Changes only the fields sent, for example `{"threshold": 20}` or `{"enabled": false}`. Any change except turning a rule on clears its open alerts. Same errors as `POST`, plus 404 |
+| `PATCH /rules/:id` | Changes only the fields sent, for example `{"threshold": 20}` or `{"enabled": false}`. If the condition changes (metric, subjects, operator, threshold, `at_least`, `alert_per`, or turning it off), its open alerts clear. A field a rule doesn't have is a 400. Same errors as `POST`, plus 404 |
 
 The API checks that a rule makes sense. The engine runs any valid rule.
 
@@ -194,6 +195,7 @@ flowchart LR
 - **Scheduler:** every tick, the scheduler groups the enabled rules by metric and puts one job per group onto a queue to paralelize by rule group. All rules in a group read the same metric view, so each job queries that view once and checks every rule in the group against the result. This is how the demo's tick already works, split into jobs.
 - **Notification workers:** a pool of stateless notification workers takes jobs from the queue and runs them in parallel. The worker saves an alert and calls the notification service.
 - **Duplicate notifications:** the unique index on open alerts stops duplicate alerts. The demo's cron skips a tick while the last one runs, but that only works in one process. With many workers, two could send the same notification, or a worker could send and then crash before it marks the alert sent, so the next tick sends again. So sending is at least once, and the notification service drops repeats by the idempotency key.
+- **Avoiding noise:** to avoid noise, notifications would be grouped by subject when they are shown to the lead. For example, the billing backlog and billing SLA notifications at 9:30 would show as one billing notification.
 - **Notifications service:** replace the mock notifier with Slack, email and push. It takes an idempotency key so it doesn't send duplicate notifications.
 - **Rules and alerts:** store them in a production SQL database. They are small, and they need transactions and the unique index on open alerts.
 

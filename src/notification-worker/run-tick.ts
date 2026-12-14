@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { markNotified, updateAlerts, type AlertUpdate } from "./alerts.ts";
-import { evaluateRules } from "../rules-engine/evaluate-rules.ts";
+import { evaluateRules, type BrokenRule } from "../rules-engine/evaluate-rules.ts";
+import { METRIC_TEXT } from "../rules-engine/metric-text.ts";
 
 /** `idempotencyKey` is the alert id plus fired or cleared, so the notification service can drop a repeat. */
 export type Send = (recipientId: string, message: string, idempotencyKey: string) => void;
@@ -9,21 +10,24 @@ export type Send = (recipientId: string, message: string, idempotencyKey: string
  * One full tick: check every rule as of `now`, update alerts, send each notification not yet sent,
  * and tell the recipient about each alert that cleared.
  * A failed send is left unmarked, so the next tick tries it again. A failed clear message is not sent again.
+ * A rule that throws is returned in `broken`, and every other rule still runs.
  */
 export function runTick(
   db: Database,
   now: Date,
   send: Send,
-): { notified: AlertUpdate[]; failed: AlertUpdate[]; cleared: AlertUpdate[]; clearFailed: AlertUpdate[] } {
-  const { toNotify, resolved } = updateAlerts(db, evaluateRules(db, now), now);
+): { notified: AlertUpdate[]; failed: AlertUpdate[]; cleared: AlertUpdate[]; clearFailed: AlertUpdate[]; broken: BrokenRule[] } {
+  const evaluated = evaluateRules(db, now);
+  const { toNotify, resolved, broken } = updateAlerts(db, evaluated.results, now);
   const notified: AlertUpdate[] = [];
   const failed: AlertUpdate[] = [];
 
   for (const alert of toNotify) {
     const { rule, matches } = alert;
-    const details = matches.map((match) => `${match.subject_id} at ${match.value}`).join(", ");
+    const text = METRIC_TEXT[rule.metric];
+    const details = matches.map((match) => text.value(match.subject_id, match.value)).join(", ");
     try {
-      send(rule.recipient_id, `${rule.name}: ${details}`, `${alert.alertId}-fired`);
+      send(rule.recipient_id, `${rule.name} · ${details} · limit ${text.threshold(rule.threshold)}`, `${alert.alertId}-fired`);
     } catch {
       failed.push(alert);
       continue;
@@ -41,5 +45,5 @@ export function runTick(
       clearFailed.push(alert);
     }
   }
-  return { notified, failed, cleared: resolved, clearFailed };
+  return { notified, failed, cleared: resolved, clearFailed, broken: [...evaluated.broken, ...broken] };
 }

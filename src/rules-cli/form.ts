@@ -3,7 +3,7 @@ import type { Rule } from "../rules-engine/rules.ts";
 
 export const FIELDS = [
   { name: "name", question: "Rule name" },
-  { name: "metric", question: "Metric (tickets_waiting, seconds_over_sla or seconds_out_of_adherence)" },
+  { name: "metric", question: "Metric (tickets_waiting, seconds_over_sla, seconds_out_of_adherence or seconds_on_call)" },
   { name: "subjects", question: "Queue or agent ids, separated by commas" },
   { name: "operator", question: "Operator (> >= < <=)" },
   { name: "threshold", question: "Threshold" },

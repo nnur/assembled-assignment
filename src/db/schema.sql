@@ -43,6 +43,7 @@ CREATE TABLE IF NOT EXISTS adherence_checks (
 -- Metrics read each queue's or agent's newest row before now; these make that a quick lookup.
 CREATE INDEX IF NOT EXISTS queue_snapshots_by_queue_time ON queue_snapshots (queue_id, ts);
 CREATE INDEX IF NOT EXISTS adherence_checks_by_agent_time ON adherence_checks (agent_id, ts);
+CREATE INDEX IF NOT EXISTS agent_state_changes_by_agent_time ON agent_state_changes (agent_id, ts);
 
 -- Alert rules. Names are unique.
 CREATE TABLE IF NOT EXISTS rules (

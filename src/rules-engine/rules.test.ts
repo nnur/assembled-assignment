@@ -139,3 +139,16 @@ test("rules table: editing a rule to another rule's name, or a rule that doesn't
   expect(rules.get(id)?.name).toBe("Billing backlog");
   expect(rules.update(99, rule, now)).toBe("not found");
 });
+
+test("rules table: an edit that doesn't change the condition keeps the open alerts", () => {
+  const db = emptyDb();
+  const rules = new RuleStore(db);
+  const id = rules.add(billingBacklog)!;
+  db.query("INSERT INTO alerts (rule_id, opened_at, last_firing_at) VALUES (?, ?, ?)").run(id, "2026-05-26T09:00:00Z", "2026-05-26T09:00:00Z");
+
+  const { id: _, ...rule } = billingBacklog;
+  const now = new Date("2026-05-26T09:10:00Z");
+  expect(rules.update(id, rule, now)).toBe("updated");
+  expect(rules.update(id, { ...rule, name: "Billing queue backlog", recipient_id: "lead_9", clear_window_sec: 600 }, now)).toBe("updated");
+  expect(db.query("SELECT resolved_at FROM alerts").all()).toEqual([{ resolved_at: null }]);
+});

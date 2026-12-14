@@ -26,7 +26,11 @@ test("creates indexes for the metric queries", () => {
   const db = new Database(":memory:");
   migrate(db);
   const indexes = db.query("SELECT name FROM sqlite_master WHERE type = 'index' AND name LIKE '%_by_%' ORDER BY name").all();
-  expect(indexes).toEqual([{ name: "adherence_checks_by_agent_time" }, { name: "queue_snapshots_by_queue_time" }]);
+  expect(indexes).toEqual([
+    { name: "adherence_checks_by_agent_time" },
+    { name: "agent_state_changes_by_agent_time" },
+    { name: "queue_snapshots_by_queue_time" },
+  ]);
 });
 
 test("foreign keys are on: an alert must belong to a rule that exists", () => {

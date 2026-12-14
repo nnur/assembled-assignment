@@ -85,10 +85,15 @@ export class RuleStore {
     })();
   }
 
-  /** Replaces every field of a rule and clears its open alerts, which were for the old condition. */
+  /**
+   * Replaces every field of a rule. If the condition changed, it clears the rule's open alerts, which were for the old condition.
+   * A change to only the name, recipient or clear window keeps them, so the recipient isn't told again.
+   */
   update(id: number, rule: NewRule, now: Date): "updated" | "not found" | "name taken" {
     const save = this.db.transaction(() => {
-      const changes = this.db
+      const before = this.get(id);
+      if (!before) return "not found";
+      this.db
         .query(
           `UPDATE rules SET name = ?, metric = ?, subjects = ?, operator = ?, threshold = ?, at_least = ?,
              clear_window_sec = ?, recipient_id = ?, enabled = ?, alert_per = ?
@@ -106,9 +111,8 @@ export class RuleStore {
           rule.enabled ? 1 : 0,
           rule.alert_per,
           id,
-        ).changes;
-      if (changes === 0) return "not found";
-      this.clearOpenAlerts(id, now);
+        );
+      if (conditionChanged(before, rule)) this.clearOpenAlerts(id, now);
       return "updated";
     });
     try {
@@ -122,6 +126,13 @@ export class RuleStore {
   private clearOpenAlerts(ruleId: number, now: Date) {
     this.db.query("UPDATE alerts SET resolved_at = ? WHERE rule_id = ? AND resolved_at IS NULL").run(now.toISOString(), ruleId);
   }
+}
+
+/** The fields that decide whether a rule fires, and for whom an alert opens. */
+const CONDITION_FIELDS = ["metric", "subjects", "operator", "threshold", "at_least", "alert_per", "enabled"] as const;
+
+function conditionChanged(before: NewRule, after: NewRule): boolean {
+  return CONDITION_FIELDS.some((field) => JSON.stringify(before[field]) !== JSON.stringify(after[field]));
 }
 
 type RuleRow = Omit<Rule, "subjects" | "enabled"> & { subjects: string; enabled: number };

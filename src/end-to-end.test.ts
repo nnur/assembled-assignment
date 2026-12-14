@@ -44,19 +44,23 @@ function replayDay(send: (recipientId: string, message: string) => void): string
 
 test("the whole sample day: each alert is sent once, to the right lead, and the lead is told when it clears after its window", () => {
   expect(replayDay(() => {})).toEqual([
-    "09:30 notify lead_1 Billing backlog: billing at 18",
-    "09:30 notify lead_1 Billing SLA breach: billing at 10",
-    "09:45 notify lead_2 Tier 2 backlog: tier_2 at 6",
-    "09:46 notify lead_1 Billing agents out of adherence: a_19 at 660",
-    "10:00 notify lead_2 Tier 2 SLA breach: tier_2 at 20",
+    "09:30 notify lead_1 Billing backlog · billing: 18 waiting · limit 15",
+    "09:30 notify lead_1 Billing SLA breach · billing: 10s over SLA · limit 0s",
+    "09:45 notify lead_2 Tier 2 backlog · tier_2: 6 waiting · limit 5",
+    "09:46 notify lead_1 Billing agents out of adherence · a_19: out 11m · limit 10m",
+    "10:00 notify lead_2 Tier 2 SLA breach · tier_2: 20s over SLA · limit 0s",
     "10:04 notify lead_1 Cleared: Billing backlog",
-    "10:11 notify lead_2 Tier 2 agents out of adherence: a_88 at 660",
+    "10:11 notify lead_2 Tier 2 agents out of adherence · a_88: out 11m · limit 10m",
+    "10:11 notify lead_1 Billing agents on long calls · a_07: on a call 46m · limit 45m",
     "10:15 notify lead_1 Cleared: Billing agents out of adherence (a_19)",
+    "10:16 notify lead_1 Billing agents on long calls · a_31: on a call 46m · limit 45m",
     "10:19 notify lead_2 Cleared: Tier 2 backlog",
     "10:19 notify lead_1 Cleared: Billing SLA breach",
     "10:19 notify lead_2 Cleared: Tier 2 SLA breach",
     // The adherence rules have one alert per agent, so a_23 gets its own alert while a_88's is still open.
-    "10:26 notify lead_2 Tier 2 agents out of adherence: a_23 at 630",
+    "10:26 notify lead_2 Tier 2 agents out of adherence · a_23: out 10m 30s · limit 10m",
+    // a_31's call ended at 10:25; its alert clears once the 5-minute clear window has passed since it last fired at 10:24.
+    "10:29 notify lead_1 Cleared: Billing agents on long calls (a_31)",
   ]);
 });
 
@@ -66,8 +70,8 @@ test("a failed send does not stop the other notifications, and is retried on the
     if (message.startsWith("Billing backlog") && failuresLeft-- > 0) throw new Error("Slack is down");
   });
   expect(timeline.slice(0, 3)).toEqual([
-    "09:30 notify lead_1 Billing SLA breach: billing at 10",
+    "09:30 notify lead_1 Billing SLA breach · billing: 10s over SLA · limit 0s",
     "09:30 failed Billing backlog",
-    "09:31 notify lead_1 Billing backlog: billing at 18",
+    "09:31 notify lead_1 Billing backlog · billing: 18 waiting · limit 15",
   ]);
 });
