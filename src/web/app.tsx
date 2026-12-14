@@ -235,60 +235,69 @@ function AddRuleForm({ metrics, onAdded, onCancel }: { metrics: Metric[]; onAdde
         Name
         <input {...field("name")} placeholder="Billing backlog" />
       </label>
-      <label>
-        Metric
-        <select value={values.metric} onChange={(event) => pickMetric(event.target.value)}>
-          {metrics.map((metric) => (
-            <option key={metric.name} value={metric.name}>
-              {metric.label}
-            </option>
-          ))}
-        </select>
-      </label>
-      <MultiPicker
-        label={SUBJECT_TEXT[subject].plural}
-        prompt={SUBJECT_TEXT[subject].prompt}
-        options={directory[subject]}
-        picked={values.subjects}
-        onChange={(change) => setValues((current) => ({ ...current, subjects: change(current.subjects) }))}
-      />
-      <label>
-        Alert when at least
-        <input {...field("at_least")} type="number" min="1" step="1" />
-        <small>of the picked {SUBJECT_TEXT[subject].plural.toLowerCase()} match</small>
-      </label>
-      <label>
-        Operator
-        <select {...field("operator")}>
-          {[">", ">=", "<", "<="].map((operator) => (
-            <option key={operator}>{operator}</option>
-          ))}
-        </select>
-      </label>
-      <label>
-        Threshold
-        <input {...field("threshold")} type="number" step="any" placeholder="15" />
-      </label>
-      <label>
-        Clear after (seconds)
-        <input {...field("clear_window_sec")} type="number" min="0" step="1" />
-      </label>
-      <label>
-        Notify
-        <select {...field("recipient_id")}>
-          <option value="">Pick a lead…</option>
-          {directory.lead.map((lead) => (
-            <option key={lead}>{lead}</option>
-          ))}
-        </select>
-      </label>
-      <label>
-        Alert per
-        <select {...field("alert_per")}>
-          <option value="rule">rule</option>
-          <option value="subject">{subject}</option>
-        </select>
-      </label>
+      <h6>What to watch</h6>
+      <div className="form-row">
+        <label>
+          Metric
+          <select value={values.metric} onChange={(event) => pickMetric(event.target.value)}>
+            {metrics.map((metric) => (
+              <option key={metric.name} value={metric.name}>
+                {metric.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <MultiPicker
+          label={SUBJECT_TEXT[subject].plural}
+          prompt={SUBJECT_TEXT[subject].prompt}
+          options={directory[subject]}
+          picked={values.subjects}
+          onChange={(change) => setValues((current) => ({ ...current, subjects: change(current.subjects) }))}
+        />
+      </div>
+      <h6>When it fires</h6>
+      <div className="form-row condition">
+        <label>
+          Operator
+          <select {...field("operator")}>
+            {[">", ">=", "<", "<="].map((operator) => (
+              <option key={operator}>{operator}</option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Threshold
+          <input {...field("threshold")} type="number" step="any" placeholder="15" />
+        </label>
+        <label>
+          Alert when at least
+          <input {...field("at_least")} type="number" min="1" step="1" />
+          <small>of the picked {SUBJECT_TEXT[subject].plural.toLowerCase()} match</small>
+        </label>
+      </div>
+      <h6>Who hears about it</h6>
+      <div className="form-row alerting">
+        <label>
+          Notify
+          <select {...field("recipient_id")}>
+            <option value="">Pick a lead…</option>
+            {directory.lead.map((lead) => (
+              <option key={lead}>{lead}</option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Alert per
+          <select {...field("alert_per")}>
+            <option value="rule">rule</option>
+            <option value="subject">{subject}</option>
+          </select>
+        </label>
+        <label>
+          Clear after (seconds)
+          <input {...field("clear_window_sec")} type="number" min="0" step="1" />
+        </label>
+      </div>
       <div className="grid">
         <button type="button" className="secondary" onClick={onCancel}>
           Cancel

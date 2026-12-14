@@ -141,6 +141,27 @@ dialog > article.scrolling-modal > header {
   padding: var(--pico-block-spacing-vertical) var(--pico-block-spacing-horizontal);
 }
 
+/* The add-rule form: fields that belong together share a row. */
+.form-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  column-gap: var(--pico-grid-column-gap);
+  align-items: start;
+}
+
+.form-row.condition {
+  grid-template-columns: auto 1fr 1fr; /* the operator is only as wide as its symbols */
+}
+
+.form-row.alerting {
+  grid-template-columns: 1fr 1fr 1fr;
+}
+
+.scrolling-modal-body h6 {
+  margin-bottom: 0.5rem;
+  color: var(--pico-muted-color);
+}
+
 mark.fired {
   background-color: #d93526; /* Pico's red */
   color: #fff;

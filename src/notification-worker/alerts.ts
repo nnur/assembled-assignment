@@ -35,14 +35,14 @@ export function updateAlerts(
 function updateRuleAlerts(db: Database, result: RuleResult, now: Date): { toNotify: AlertUpdate[]; cleared: AlertUpdate[] } {
   const toNotify: AlertUpdate[] = [];
   const cleared: AlertUpdate[] = [];
-  const firing = firingAlerts(result);
-  for (const alert of firing) {
-    const { id, notification_sent_at } = openAlert(db, result.rule, alert.subjectId, now);
-    if (notification_sent_at === null) toNotify.push({ alertId: id, rule: result.rule, ...alert });
+  const firingSubjects = getFiringSubjects(result);
+  for (const firing of firingSubjects) {
+    const { id, notification_sent_at } = upsertAlert(db, result.rule, firing.subjectId, now);
+    if (notification_sent_at === null) toNotify.push({ alertId: id, rule: result.rule, ...firing });
   }
-  const firingSubjects = new Set(firing.map((alert) => alert.subjectId));
-  for (const open of openAlerts(db, result.rule)) {
-    if (firingSubjects.has(open.subject_id) || !clearAlert(db, open.id, result.rule, now)) continue;
+  const firingSubjectIds = new Set(firingSubjects.map((firing) => firing.subjectId));
+  for (const open of getOpenAlerts(db, result.rule)) {
+    if (firingSubjectIds.has(open.subject_id) || !clearAlert(db, open.id, result.rule, now)) continue;
     cleared.push({ alertId: open.id, rule: result.rule, subjectId: open.subject_id, matches: [] });
   }
   return { toNotify, cleared };
@@ -57,15 +57,18 @@ export function markNotified(db: Database, alertId: number, now: Date, message: 
   });
 }
 
-/** The alerts a rule's result keeps firing: none, one for the whole rule, or one per matching subject. */
-function firingAlerts({ rule, firing, matches }: RuleResult): { subjectId: string; matches: MetricRow[] }[] {
+/** A subject the rule is firing for right now: an agent, a queue, or "" for the whole rule. Each becomes one alert. */
+type FiringSubject = { subjectId: string; matches: MetricRow[] };
+
+/** The subjects a rule's result is firing for: none, "" for the whole rule, or each matching subject. */
+function getFiringSubjects({ rule, firing, matches }: RuleResult): FiringSubject[] {
   if (!firing) return [];
   if (rule.alert_per === "rule") return [{ subjectId: "", matches }];
   return matches.map((match) => ({ subjectId: match.subject_id, matches: [match] }));
 }
 
 /** Opens an alert, or keeps the open one alive. Returns the alert's id and whether it was sent. */
-function openAlert(db: Database, rule: Rule, subjectId: string, now: Date): { id: number; notification_sent_at: string | null } {
+function upsertAlert(db: Database, rule: Rule, subjectId: string, now: Date): { id: number; notification_sent_at: string | null } {
   return db
     .query(
       `INSERT INTO alerts (rule_id, subject_id, first_fired_at, last_fired_at) VALUES ($rule, $subject, $now, $now)
@@ -77,7 +80,7 @@ function openAlert(db: Database, rule: Rule, subjectId: string, now: Date): { id
 }
 
 /** The rule's open alerts. */
-function openAlerts(db: Database, rule: Rule): { id: number; subject_id: string }[] {
+function getOpenAlerts(db: Database, rule: Rule): { id: number; subject_id: string }[] {
   return db.query("SELECT id, subject_id FROM alerts WHERE rule_id = $rule AND cleared_at IS NULL").all({ $rule: rule.id }) as {
     id: number;
     subject_id: string;
