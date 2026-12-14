@@ -1,11 +1,7 @@
-// What the demo screen shows, read straight from the database: the rules, recent events, and the alert feed.
+// What the rules page shows under the rules, read straight from the database: recent events and the alerts.
 import type { Database } from "bun:sqlite";
-import { runMetric } from "../rules-engine/metrics.ts";
-import { METRIC_TEXT } from "../rules-engine/metric-text.ts";
-import { RuleStore, type Rule } from "../rules-engine/rules.ts";
 
-export type ScreenEvent = { time: string; kind: "queue" | "agent" | "adherence"; text: string };
-export type RuleStatus = { name: string; condition: string; current: string; recipient: string; firing: boolean };
+export type FeedEvent = { time: string; kind: "queue" | "agent" | "adherence"; text: string };
 export type AlertCard = {
   rule: string;
   subject: string;
@@ -17,7 +13,7 @@ export type AlertCard = {
 };
 
 /** The newest events up to `now`, described in plain words, oldest first. */
-export function recentEvents(db: Database, now: Date, limit: number): ScreenEvent[] {
+export function recentEvents(db: Database, now: Date, limit: number): FeedEvent[] {
   const params = { $now: now.toISOString(), $limit: limit };
   type Row = Record<string, string | number | null> & { ts: string; event_id: string };
   const newest = (table: string) =>
@@ -39,28 +35,6 @@ export function recentEvents(db: Database, now: Date, limit: number): ScreenEven
 }
 
 /** Every enabled rule: what it watches, its worst subject right now, and whether its alert is open. */
-export function ruleStatuses(db: Database, now: Date): RuleStatus[] {
-  const openRuleIds = new Set((db.query("SELECT rule_id FROM alerts WHERE resolved_at IS NULL").all() as { rule_id: number }[]).map((row) => row.rule_id));
-  const rules = new RuleStore(db).list();
-  const rowsByMetric = new Map([...new Set(rules.map((rule) => rule.metric))].map((metric) => [metric, runMetric(db, metric, now)]));
-
-  return rules.map((rule) => {
-    const rows = (rowsByMetric.get(rule.metric) ?? []).filter((row) => rule.subjects.includes(row.subject_id));
-    const higherIsWorse = rule.operator === ">" || rule.operator === ">=";
-    const worst = rows.reduce<(typeof rows)[number] | undefined>(
-      (current, row) => (!current || (higherIsWorse ? row.value > current.value : row.value < current.value) ? row : current),
-      undefined,
-    );
-    return {
-      name: rule.name,
-      condition: describeCondition(rule),
-      current: worst ? describeCurrent(rule, worst.subject_id, worst.value) : "no data yet",
-      recipient: rule.recipient_id,
-      firing: openRuleIds.has(rule.id),
-    };
-  });
-}
-
 /** One card per alert, newest last: firing or cleared, when it fired and cleared, and whether the recipient was told. */
 export function alertCards(db: Database, limit: number): AlertCard[] {
   type Row = { subject_id: string; opened_at: string; resolved_at: string | null; notification_sent_at: string | null; name: string; recipient_id: string };
@@ -80,18 +54,6 @@ export function alertCards(db: Database, limit: number): AlertCard[] {
     firedAt: clockTime(row.opened_at),
     clearedAt: row.resolved_at && clockTime(row.resolved_at),
   }));
-}
-
-/** For example "agent a_88: out 14m · limit 10m". */
-function describeCurrent(rule: Rule, subject: string, value: number): string {
-  const text = METRIC_TEXT[rule.metric];
-  return `${text.subjectKind} ${text.value(subject, value)} · limit ${text.threshold(rule.threshold)}`;
-}
-
-function describeCondition(rule: Rule): string {
-  const count = rule.subjects.length;
-  const who = count === 1 ? rule.subjects[0] : `${rule.at_least === 1 ? "any" : rule.at_least} of ${count} ${METRIC_TEXT[rule.metric].subjectKind}s`;
-  return `${who} ${METRIC_TEXT[rule.metric].condition} ${rule.operator} ${METRIC_TEXT[rule.metric].threshold(rule.threshold)}`;
 }
 
 function clockTime(isoTime: string): string {

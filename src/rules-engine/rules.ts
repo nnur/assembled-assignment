@@ -123,6 +123,14 @@ export class RuleStore {
     }
   }
 
+  /** Deletes a rule and its alerts, since an alert must belong to a rule that exists. False if there is no such rule. */
+  delete(id: number): boolean {
+    return this.db.transaction(() => {
+      this.db.query("DELETE FROM alerts WHERE rule_id = ?").run(id);
+      return this.db.query("DELETE FROM rules WHERE id = ?").run(id).changes > 0;
+    })();
+  }
+
   private clearOpenAlerts(ruleId: number, now: Date) {
     this.db.query("UPDATE alerts SET resolved_at = ? WHERE rule_id = ? AND resolved_at IS NULL").run(now.toISOString(), ruleId);
   }

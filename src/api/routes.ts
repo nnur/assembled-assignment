@@ -3,22 +3,49 @@ import { METRICS } from "../rules-engine/metrics.ts";
 import { RuleStore } from "../rules-engine/rules.ts";
 import { validateRule } from "./validate-rule.ts";
 import { Clock } from "../clock.ts";
+import rulesPage from "../web/index.html";
+import { alertCards, recentEvents } from "./feed.ts";
 
-/** Starts the rules API. Rules saved here are picked up by the notification worker on its next tick. */
-export function startRulesApi(db: Database, port: number) {
+/**
+ * Starts the rules API and serves the rules page. Rules saved here are picked up by the notification worker on its next tick.
+ * onRestart is set only when the API runs under the demo, which can restart everything.
+ */
+export function startRulesApi(db: Database, port: number, options: { onRestart?: () => void } = {}) {
   const rules = new RuleStore(db);
   return Bun.serve({
     port,
     routes: {
+      "/": rulesPage,
       "/metrics": {
-        GET: () => Response.json(Object.entries(METRICS).map(([name, metric]) => ({ name, label: metric.label }))),
+        GET: () => Response.json(Object.entries(METRICS).map(([name, metric]) => ({ name, label: metric.label, subject: metric.subject }))),
       },
       "/rules": {
         GET: () => Response.json(rules.listAll()),
         POST: async (request) => createRule(rules, await readJson(request)),
       },
+      // What the page shows under the rules: the newest events up to the (simulated) time now, and the newest alerts.
+      "/events": {
+        GET: () => {
+          const now = Clock.getCurrentDate();
+          return Response.json({ now: now.toISOString(), events: recentEvents(db, now, 15) });
+        },
+      },
+      "/alerts": {
+        GET: () => Response.json(alertCards(db, 10)),
+      },
+      "/demo/restart": {
+        POST: () => {
+          if (!options.onRestart) return notFound();
+          options.onRestart();
+          return new Response(null, { status: 202 });
+        },
+      },
+      "/rules/firing": {
+        GET: () => Response.json(db.query("SELECT DISTINCT rule_id FROM alerts WHERE resolved_at IS NULL ORDER BY rule_id").values().flat()),
+      },
       "/rules/:id": {
         PATCH: async (request) => editRule(rules, Number(request.params.id), await readJson(request)),
+        DELETE: (request) => (rules.delete(Number(request.params.id)) ? new Response(null, { status: 204 }) : notFound()),
       },
     },
     fetch: () => notFound(),

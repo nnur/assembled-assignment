@@ -24,11 +24,6 @@ const ruleSchema = z
   .refine((rule) => rule.at_least <= rule.subjects.length, {
     error: "at_least can't be more than the number of subjects",
     path: ["at_least"],
-  })
-  .refine((rule) => rule.alert_per === "rule" || rule.at_least === 1, {
-    // at_least is about the group; with one alert per subject, one subject recovering would clear the others' alerts too
-    error: 'alert_per "subject" needs at_least 1, because each queue or agent alerts on its own',
-    path: ["at_least"],
   });
 
 /** Checks a rule sent to the API. Returns the rule, or every problem found. */

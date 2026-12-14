@@ -163,3 +163,19 @@ test("rules table: listing the same subjects in another order keeps the open ale
   expect(rules.update(id, { ...rule, subjects: ["vip", "billing"] }, new Date("2026-05-26T09:10:00Z"))).toBe("updated");
   expect(db.query("SELECT resolved_at FROM alerts").all()).toEqual([{ resolved_at: null }]);
 });
+
+test("rules table: deleting a rule removes it and its alerts, and an unknown id changes nothing", () => {
+  const db = emptyDb();
+  const rules = new RuleStore(db);
+  const { id: _, ...rule } = billingBacklog;
+  const id = rules.add(rule)!;
+  const otherId = rules.add({ ...rule, name: "Other" })!;
+  const openAlert = db.query("INSERT INTO alerts (rule_id, opened_at, last_firing_at) VALUES (?, '2026-05-26T09:00:00Z', '2026-05-26T09:00:00Z')");
+  openAlert.run(id);
+  openAlert.run(otherId);
+
+  expect(rules.delete(id)).toBe(true);
+  expect(rules.delete(999)).toBe(false);
+  expect(rules.listAll().map((kept) => kept.name)).toEqual(["Other"]);
+  expect(db.query("SELECT rule_id FROM alerts").all()).toEqual([{ rule_id: otherId }]);
+});

@@ -25,13 +25,9 @@ The demo runs three services:
 2. Write events (`src/write-events/write-events.ts`)
 3. The notification worker (`src/notification-worker/cron.ts`)
 
-It creates the example rules through the API. The screen (`src/demo/`, built with [Ink](https://github.com/vadimdemedes/ink)) reads everything from the database four times a second.
+It creates the example rules through the API, then opens the rules page (`src/web/`, React with [Pico CSS](https://picocss.com)) at http://localhost:3000. The page lists the rules, with a red dot on each rule that is firing. Below the rules, it shows the newest events and alerts. It refreshes every second.
 
-While the demo runs, you can add, edit, or turn rules on and off from a second terminal. It lists the rules: pick "Add a rule" or a rule with the arrow keys. The form asks one field at a time. Enter goes to the next field, ↑ goes back a step, and Esc cancels. It saves through the API:
-
-```bash
-bun run rules
-```
+On the page you can add a rule (the form checks it first, then the API checks it fully) and delete a rule. The Restart button starts the demo over: the clock goes back to the start of the day, and the rules, events and alerts reset.
 
 ### Commands
 
@@ -41,7 +37,6 @@ bun run rules
 | `bun test`                    | Runs the tests, including a replay of the whole sample day through the engine                                            |
 | `bun run test:full-run`       | Runs the real API, event writer and notification worker together at 600× speed (about 10 seconds) and checks every alert |
 | `bun run typecheck`           | Checks the types                                                                                                         |
-| `bun run rules`               | Adds, edits, or turns rules on and off through the rules API                                                             |
 | `bun run api`                 | Runs only the rules API                                                                                                  |
 | `bun run write-events`        | Resets the database and runs only write events                                                                           |
 | `bun run notification-worker` | Runs only the notification worker                                                                                        |
@@ -59,8 +54,7 @@ bun run rules
 ### Out of scope
 
 - **A setting for stale data.** If events stop coming, the newest reading still counts as current, so an open alert stays open.
-- **Real notification channels** (Slack, email, push). A mock notifier prints each message instead. The demo screen shows who was told, and the messages are in `data/logs/notification-worker.log`.
-- **A web UI** for setting up rules.
+- **Real notification channels** (Slack, email, push). A mock notifier prints each message instead. The rules page shows who was told, and the messages are in `data/logs/notification-worker.log`.
 - **Report notifications** From spec: "A head of support might only want a summary". We decided to focus more on team leads and day to day operations.
 
 ### System design
@@ -145,7 +139,7 @@ Notifications go to a mock notifier, which prints them to the console for now.
 - **A rule** says: tell `recipient_id` when at least `at_least` of `subjects` have `metric operator threshold`. For example: tell `lead_1` when `billing` has `tickets_waiting > 15`.
 - **`alert_per`** sets how many alerts a rule makes:
   - `rule` (the default): one alert for the whole rule. Its message lists every match.
-  - `subject`: one alert per matching queue or agent. Each one opens, notifies and clears on its own. It needs `at_least: 1`. The example adherence rules use this, so a second agent going out of adherence gets its own message.
+  - `subject`: one alert per matching queue or agent. Each one opens, notifies and clears on its own. The example adherence rules use this, so a second agent going out of adherence gets its own message.
 
 #### Rules API (`src/api/`)
 
@@ -153,8 +147,13 @@ Notifications go to a mock notifier, which prints them to the console for now.
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `GET /metrics`     | Lists the metrics a rule can use                                                                                                                                                                                                                                                                  |
 | `GET /rules`       | Lists every rule                                                                                                                                                                                                                                                                                  |
+| `GET /rules/firing`| Lists the ids of rules with an open alert, for the rules page                                                                                                                                                                                                                                     |
 | `POST /rules`      | Creates a rule. Returns 400 with every problem found, 409 if the name is taken, or 500 if it could not be saved                                                                                                                                                                                   |
 | `PATCH /rules/:id` | Changes only the fields sent, for example `{"threshold": 20}` or `{"enabled": false}`. If the condition changes (metric, subjects, operator, threshold, `at_least`, `alert_per`, or turning it off), its open alerts clear. A field a rule doesn't have is a 400. Same errors as `POST`, plus 404 |
+| `DELETE /rules/:id`| Deletes a rule and its alerts. 404 if there is no such rule                                                                                                                                                                                                                                       |
+| `GET /events`      | The newest events up to the simulated time now, for the rules page                                                                                                                                                                                                                                |
+| `GET /alerts`      | The newest alerts, firing or cleared, for the rules page                                                                                                                                                                                                                                          |
+| `POST /demo/restart`| Starts the demo over. Only under `bun run demo`; otherwise 404                                                                                                                                                                                                                                    |
 
 The API checks that a rule makes sense. The engine runs any valid rule.
 

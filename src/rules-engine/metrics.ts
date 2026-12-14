@@ -6,10 +6,11 @@ export type MetricRow = { subject_id: string; value: number };
 const LOOKBACK_DAYS = 60;
 
 // Each metric is SQL that returns (subject_id, value) as of $now, using event time (ts), never arrival order.
-// The label is what a person picks from when they set up a rule.
+// The label is what a person picks from when they set up a rule. The subject says what the metric is about: a queue or an agent.
 export const METRICS = {
   tickets_waiting: {
-    label: "Tickets waiting in a queue",
+    label: "Tickets waiting", // in a queue
+    subject: "queue",
     sql: `
     SELECT subject_id, value FROM (
       SELECT queue_id AS subject_id, tickets_waiting AS value,
@@ -21,7 +22,8 @@ export const METRICS = {
     ORDER BY subject_id`,
   },
   seconds_over_sla: {
-    label: "Seconds a queue's longest wait is over its SLA target (above 0 = breaching)",
+    label: "Seconds over SLA", // how far a queue's longest wait is over its SLA target; above 0 = breaching
+    subject: "queue",
     sql: `
     SELECT subject_id, value FROM (
       SELECT queue_id AS subject_id, longest_wait_sec - sla_target_sec AS value,
@@ -33,7 +35,8 @@ export const METRICS = {
     ORDER BY subject_id`,
   },
   seconds_out_of_adherence: {
-    label: "Seconds an agent has been out of adherence (0 = in adherence)",
+    label: "Seconds out of adherence", // 0 = in adherence
+    subject: "agent",
     // With no violation start on the newest check, it counts from the first check of the current run of out checks:
     // the checks since the agent's last in-adherence check.
     sql: `
@@ -57,7 +60,8 @@ export const METRICS = {
     ORDER BY subject_id`,
   },
   seconds_on_call: {
-    label: "Seconds an agent has been on their current call (0 = not on a call)",
+    label: "Seconds on current call", // 0 = not on a call
+    subject: "agent",
     sql: `
     SELECT subject_id, value FROM (
       SELECT agent_id AS subject_id,

@@ -37,7 +37,12 @@ test("GET /metrics lists what a rule can watch", async () => {
     "seconds_out_of_adherence",
     "seconds_on_call",
   ]);
-  expect(metrics[0].label).toBe("Tickets waiting in a queue");
+  expect(metrics.map(({ label, subject }: { label: string; subject: string }) => [label, subject])).toEqual([
+    ["Tickets waiting", "queue"],
+    ["Seconds over SLA", "queue"],
+    ["Seconds out of adherence", "agent"],
+    ["Seconds on current call", "agent"],
+  ]);
 });
 
 test("POST /rules saves a rule, and GET /rules lists it with its id", async () => {
@@ -85,12 +90,6 @@ test("POST /rules accepts one alert per subject, and rejects anything else", asy
   expect((await response.json()).errors).toEqual(['alert_per must be "rule" or "subject"']);
 });
 
-test("POST /rules rejects one alert per subject with at_least above 1, since each subject alerts on its own", async () => {
-  const response = await call("POST", "/rules", { ...billingBacklog, subjects: ["billing", "vip"], at_least: 2, alert_per: "subject" });
-  expect(response.status).toBe(400);
-  expect((await response.json()).errors).toEqual(['alert_per "subject" needs at_least 1, because each queue or agent alerts on its own']);
-});
-
 test("POST /rules rejects the same subject listed twice", async () => {
   const response = await call("POST", "/rules", { ...billingBacklog, subjects: ["billing", "billing"] });
   expect(response.status).toBe(400);
@@ -135,6 +134,48 @@ test("PATCH /rules/:id to another rule's name is a 409", async () => {
   const response = await call("PATCH", "/rules/1", { name: "VIP backlog" });
   expect(response.status).toBe(409);
   expect((await response.json()).errors).toEqual(['a rule named "VIP backlog" already exists']);
+});
+
+test("DELETE /rules/:id removes the rule; an unknown id is a 404", async () => {
+  await call("POST", "/rules", billingBacklog);
+  expect((await call("DELETE", "/rules/1")).status).toBe(204);
+  expect(await (await call("GET", "/rules")).json()).toEqual([]);
+  expect((await call("DELETE", "/rules/1")).status).toBe(404);
+});
+
+test("GET /rules/firing lists the ids of rules with an open alert", async () => {
+  await call("POST", "/rules", billingBacklog);
+  await call("POST", "/rules", { ...billingBacklog, name: "Quiet rule" });
+  db.run("INSERT INTO alerts (rule_id, opened_at, last_firing_at) VALUES (1, '2026-05-26T09:30:00Z', '2026-05-26T09:30:00Z')");
+  db.run("INSERT INTO alerts (rule_id, opened_at, last_firing_at, resolved_at) VALUES (2, '2026-05-26T09:00:00Z', '2026-05-26T09:00:00Z', '2026-05-26T09:10:00Z')");
+
+  expect(await (await call("GET", "/rules/firing")).json()).toEqual([1]);
+});
+
+test("GET /events gives the newest events up to now, in plain words, oldest first", async () => {
+  const snapshot = db.query(
+    "INSERT INTO queue_snapshots (event_id, ts, received_at, queue_id, tickets_waiting, longest_wait_sec, sla_target_sec) VALUES (?, ?, ?, 'billing', ?, 90, 120)",
+  );
+  snapshot.run("e1", "2026-05-26T09:15:00.000Z", "2026-05-26T09:15:00.000Z", 5);
+  snapshot.run("e2", "2026-05-26T09:30:00.000Z", "2026-05-26T09:30:00.000Z", 18);
+
+  const response = await call("GET", "/events");
+  expect(response.status).toBe(200);
+  expect((await response.json()).events).toEqual([
+    { time: "09:15", kind: "queue", text: "billing 5 waiting · wait 90s / 120s SLA" },
+    { time: "09:30", kind: "queue", text: "billing 18 waiting · wait 90s / 120s SLA" },
+  ]);
+});
+
+test("GET /alerts gives each alert as a card: firing or cleared, with its times", async () => {
+  await call("POST", "/rules", billingBacklog);
+  db.run("INSERT INTO alerts (rule_id, opened_at, last_firing_at, notification_sent_at) VALUES (1, '2026-05-26T09:30:00Z', '2026-05-26T09:30:00Z', '2026-05-26T09:30:00Z')");
+
+  const response = await call("GET", "/alerts");
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual([
+    { rule: "Billing backlog", subject: "", recipient: "lead_1", sent: true, status: "firing", firedAt: "09:30", clearedAt: null },
+  ]);
 });
 
 test("PATCH /rules/:id that changes nothing keeps the open alert, so the lead isn't told again", async () => {
@@ -190,4 +231,14 @@ test("POST /rules that fails to save for another reason is a 500 that says so, n
   expect(response.status).toBe(500);
   expect((await response.json()).errors).toEqual(["could not save the rule, please try again"]);
   expect(errorLogged).toBe(true);
+});
+
+test("POST /demo/restart asks the demo to restart; without the demo it is a 404", async () => {
+  expect((await call("POST", "/demo/restart")).status).toBe(404);
+
+  server.stop(true);
+  let restartRequests = 0;
+  server = startRulesApi(db, 0, { onRestart: () => restartRequests++ });
+  expect((await call("POST", "/demo/restart")).status).toBe(202);
+  expect(restartRequests).toBe(1);
 });
