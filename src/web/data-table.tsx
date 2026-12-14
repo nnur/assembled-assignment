@@ -24,10 +24,9 @@ export function DataTable<Row>(props: {
   rowKey?: (row: Row, index: number) => Key;
   emptyText: string;
   followNewRows?: boolean;
-  onRowClick?: (row: Row) => void; // makes each row clickable
   className?: string;
 }) {
-  const { title, columns, rows, rowKey = (_, index) => index, emptyText, followNewRows = false, onRowClick, className = "" } = props;
+  const { title, columns, rows, rowKey = (_, index) => index, emptyText, followNewRows = false, className = "" } = props;
   const scrollBox = useRef<HTMLDivElement>(null);
   const bodyTable = useRef<HTMLTableElement>(null);
   const following = useRef(true);
@@ -86,11 +85,7 @@ export function DataTable<Row>(props: {
               </thead>
               <tbody>
                 {rows.map((row, index) => (
-                  <tr
-                    key={rowKey(row, index)}
-                    className={onRowClick ? "clickable" : undefined}
-                    onClick={onRowClick && (() => onRowClick(row))}
-                  >
+                  <tr key={rowKey(row, index)}>
                     {columns.map((column, columnIndex) => (
                       <td key={columnIndex}>{column.cell(row)}</td>
                     ))}

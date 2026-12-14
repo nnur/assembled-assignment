@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { migrate } from "../db/migrate.ts";
 import { EventStore, type RawEvent } from "../db/store.ts";
 import { addExampleRules } from "../test-helpers.ts";
-import { alertCards, recentEvents } from "./feed.ts";
+import { recentEvents, sentNotifications } from "./feed.ts";
 
 function filledDb() {
   const store = new EventStore(":memory:");
@@ -41,7 +41,7 @@ test("adherence events say whether the agent is in or out", () => {
   expect(events.find((event) => event.text.startsWith("a_19 out"))?.text).toBe("a_19 out: on_break, should be available");
 });
 
-test("the alert cards: one per alert, newest last, firing or cleared, with both times and what the lead was told", () => {
+test("notifications: one row per message sent, fired and cleared, newest last; nothing for an alert not yet sent", () => {
   const db = filledDb();
   openAlert(db, "Billing backlog", "2026-05-26T09:30:02.940Z", {
     sentAt: "2026-05-26T09:30:02.940Z",
@@ -49,12 +49,16 @@ test("the alert cards: one per alert, newest last, firing or cleared, with both 
     message: "Billing backlog · billing: 18 waiting · limit 15",
   });
   openAlert(db, "Tier 2 backlog", "2026-05-26T09:45:03.660Z");
-  openAlert(db, "Billing agents out of adherence", "2026-05-26T09:46:00.000Z", { subjectId: "a_19", sentAt: "2026-05-26T09:46:00.000Z" });
+  openAlert(db, "Billing agents out of adherence", "2026-05-26T09:46:00.000Z", {
+    subjectId: "a_19",
+    sentAt: "2026-05-26T09:46:00.000Z",
+    message: "Billing agents out of adherence · a_19: out 11m · limit 10m",
+  });
 
-  expect(alertCards(db, 10)).toEqual([
-    { rule: "Billing backlog", subject: "", recipient: "lead_1", sent: true, status: "cleared", firedAt: "09:30", clearedAt: "10:04", message: "Billing backlog · billing: 18 waiting · limit 15" },
-    { rule: "Tier 2 backlog", subject: "", recipient: "lead_2", sent: false, status: "firing", firedAt: "09:45", clearedAt: null, message: null },
-    { rule: "Billing agents out of adherence", subject: "a_19", recipient: "lead_1", sent: true, status: "firing", firedAt: "09:46", clearedAt: null, message: null },
+  expect(sentNotifications(db, 10)).toEqual([
+    { status: "fired", rule: "Billing backlog", subject: "", message: "Billing backlog · billing: 18 waiting · limit 15", recipient: "lead_1", sentAt: "09:30" },
+    { status: "fired", rule: "Billing agents out of adherence", subject: "a_19", message: "Billing agents out of adherence · a_19: out 11m · limit 10m", recipient: "lead_1", sentAt: "09:46" },
+    { status: "cleared", rule: "Billing backlog", subject: "", message: "Cleared: Billing backlog", recipient: "lead_1", sentAt: "10:04" },
   ]);
-  expect(alertCards(db, 1).map((card) => card.rule)).toEqual(["Billing agents out of adherence"]);
+  expect(sentNotifications(db, 1).map((notification) => notification.status)).toEqual(["cleared"]);
 });

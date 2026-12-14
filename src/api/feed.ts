@@ -1,16 +1,16 @@
-// What the rules page shows under the rules, read straight from the database: recent events and the alerts.
+// What the rules page shows under the rules, read straight from the database: recent events and the notifications sent.
 import type { Database } from "bun:sqlite";
+import { clearedMessage } from "../notification-worker/run-tick.ts";
 
 export type FeedEvent = { time: string; kind: "queue" | "agent" | "adherence"; text: string };
-export type AlertCard = {
+/** One message sent: when an alert fired, or when it cleared. */
+export type SentNotification = {
+  status: "fired" | "cleared";
   rule: string;
-  subject: string;
+  subject: string; // the queue or agent, for a rule with one alert per subject; else empty
+  message: string;
   recipient: string;
-  sent: boolean;
-  status: "firing" | "cleared";
-  firedAt: string;
-  clearedAt: string | null;
-  message: string | null; // what the recipient was told; empty until it is sent
+  sentAt: string;
 };
 
 /** The newest events up to `now`, described in plain words, oldest first. */
@@ -35,34 +35,35 @@ export function recentEvents(db: Database, now: Date, limit: number): FeedEvent[
     .map(({ row, kind, text }) => ({ time: clockTime(row.ts), kind, text }));
 }
 
-/** One card per alert, newest last: firing or cleared, when it fired and cleared, and whether the recipient was told. */
-export function alertCards(db: Database, limit: number): AlertCard[] {
-  type Row = {
-    subject_id: string;
-    first_fired_at: string;
-    cleared_at: string | null;
-    notification_sent_at: string | null;
-    message: string | null;
-    name: string;
-    recipient_id: string;
-  };
+/**
+ * The newest messages sent, oldest first: one when an alert fired (once it went out) and one when it cleared.
+ * The cleared message is not saved, so it is rebuilt the way the notification worker words it.
+ */
+export function sentNotifications(db: Database, limit: number): SentNotification[] {
+  type Row = { subject_id: string; notification_sent_at: string | null; message: string | null; cleared_at: string | null; name: string; recipient_id: string };
   const rows = db
     .query(
-      `SELECT alerts.subject_id, alerts.first_fired_at, alerts.cleared_at, alerts.notification_sent_at, alerts.message, rules.name, rules.recipient_id
+      `SELECT alerts.subject_id, alerts.notification_sent_at, alerts.message, alerts.cleared_at, rules.name, rules.recipient_id
        FROM alerts JOIN rules ON rules.id = alerts.rule_id
-       ORDER BY alerts.first_fired_at DESC LIMIT $limit`,
+       WHERE alerts.notification_sent_at IS NOT NULL OR alerts.cleared_at IS NOT NULL
+       ORDER BY COALESCE(alerts.cleared_at, alerts.notification_sent_at) DESC LIMIT $limit`, // each of the newest messages belongs to one of the newest alerts
     )
     .all({ $limit: limit }) as Row[];
-  return rows.reverse().map((row) => ({
-    rule: row.name,
-    subject: row.subject_id,
-    recipient: row.recipient_id,
-    sent: row.notification_sent_at !== null,
-    status: row.cleared_at ? "cleared" : "firing",
-    firedAt: clockTime(row.first_fired_at),
-    clearedAt: row.cleared_at && clockTime(row.cleared_at),
-    message: row.message,
-  }));
+
+  const notifications: (SentNotification & { sentAtIso: string })[] = [];
+  for (const row of rows) {
+    const common = { rule: row.name, subject: row.subject_id, recipient: row.recipient_id };
+    if (row.notification_sent_at) {
+      notifications.push({ ...common, status: "fired", message: row.message ?? "", sentAt: clockTime(row.notification_sent_at), sentAtIso: row.notification_sent_at });
+    }
+    if (row.cleared_at) {
+      notifications.push({ ...common, status: "cleared", message: clearedMessage(row.name, row.subject_id), sentAt: clockTime(row.cleared_at), sentAtIso: row.cleared_at });
+    }
+  }
+  return notifications
+    .sort((first, second) => first.sentAtIso.localeCompare(second.sentAtIso))
+    .slice(-limit)
+    .map(({ sentAtIso: _, ...notification }) => notification);
 }
 
 function clockTime(isoTime: string): string {

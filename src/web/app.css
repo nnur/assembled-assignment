@@ -17,6 +17,10 @@
   grid-auto-rows: minmax(0, 1fr);
 }
 
+.grid.live-feed {
+  grid-template-columns: 2fr 3fr; /* events narrower, so each notification's message and time fit */
+}
+
 /*
  * A table that goes edge to edge, with a light border on each side. The header sits in its own table above the
  * scrolling body (see data-table.tsx), so the scrollbar starts below it and the header's line stays put.
@@ -67,18 +71,6 @@
   border: none;
   line-height: 0;
   visibility: hidden;
-}
-
-.data-table tr.clickable {
-  cursor: pointer;
-}
-
-.data-table tr.clickable td {
-  transition: background-color 0.15s;
-}
-
-.data-table tr.clickable:hover td {
-  background-color: color-mix(in srgb, var(--pico-background-color), var(--pico-color) 6%); /* slightly lighter row */
 }
 
 .data-table > p {
@@ -147,4 +139,14 @@ dialog > article.scrolling-modal > header {
   min-height: 0;
   overflow-y: auto;
   padding: var(--pico-block-spacing-vertical) var(--pico-block-spacing-horizontal);
+}
+
+mark.fired {
+  background-color: #d93526; /* Pico's red */
+  color: #fff;
+}
+
+mark.cleared {
+  background-color: #398712; /* Pico's green */
+  color: #fff;
 }

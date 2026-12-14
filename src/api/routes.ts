@@ -4,7 +4,7 @@ import { RuleStore } from "../rules-engine/rules.ts";
 import { validateRule } from "./validate-rule.ts";
 import { Clock } from "../clock.ts";
 import rulesPage from "../web/index.html";
-import { alertCards, recentEvents } from "./feed.ts";
+import { recentEvents, sentNotifications } from "./feed.ts";
 
 /** Starts the rules API and serves the rules page. Rules saved here are picked up by the notification worker on its next tick. */
 export function startRulesApi(db: Database, port: number) {
@@ -20,15 +20,15 @@ export function startRulesApi(db: Database, port: number) {
         GET: () => Response.json(rules.listAll()),
         POST: async (request) => createRule(rules, await readJson(request)),
       },
-      // What the page shows under the rules: the newest events up to the (simulated) time now, and the newest alerts.
+      // What the page shows under the rules: the newest events up to the (simulated) time now, and the newest notifications sent.
       "/events": {
         GET: () => {
           const now = Clock.getCurrentDate();
           return Response.json({ now: now.toISOString(), events: recentEvents(db, now, 15) });
         },
       },
-      "/alerts": {
-        GET: () => Response.json(alertCards(db, 10)),
+      "/notifications": {
+        GET: () => Response.json(sentNotifications(db, 20)),
       },
       "/rules/firing": {
         GET: () => Response.json(db.query("SELECT DISTINCT rule_id FROM alerts WHERE cleared_at IS NULL ORDER BY rule_id").values().flat()),

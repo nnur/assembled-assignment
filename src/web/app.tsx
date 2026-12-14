@@ -1,4 +1,4 @@
-// The rules page: every rule, a form to add one, and the live events and alerts. Queues, agents and leads come from data/directory.json. The API does the full validation; the form catches the obvious mistakes first.
+// The rules page: every rule, a form to add one, and the live events and notifications sent. Queues, agents and leads come from data/directory.json. The API does the full validation; the form catches the obvious mistakes first.
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { DataTable } from "./data-table.tsx";
 import type { Rule } from "../rules-engine/rules.ts";
@@ -6,15 +6,8 @@ import directory from "../../data/directory.json"; // the queues, agents and lea
 
 type Metric = { name: string; label: string; subject: "queue" | "agent" };
 type FeedEvent = { time: string; kind: string; text: string };
-type AlertCard = {
-  rule: string;
-  subject: string;
-  recipient: string;
-  status: "firing" | "cleared";
-  firedAt: string;
-  clearedAt: string | null;
-  message: string | null; // what the recipient was told; empty until it is sent
-};
+/** One message sent: when an alert fired, or when it cleared. */
+type SentNotification = { status: "fired" | "cleared"; rule: string; subject: string; message: string; recipient: string; sentAt: string };
 
 const REFRESH_MS = 1000;
 const KIND_COLORS: Record<string, string> = { queue: "#4aa3ff", agent: "#c77dff", adherence: "#f0b429" }; // one color per event type
@@ -115,11 +108,10 @@ export function App() {
   );
 }
 
-/** The newest events and alerts, refreshed every second. Both tables stay scrolled to the newest row. */
+/** The newest events and notifications, refreshed every second. Both tables stay scrolled to the newest row. */
 function LiveFeed() {
   const { now, events } = usePolled<{ now: string | null; events: FeedEvent[] }>("/events", { now: null, events: [] });
-  const alerts = usePolled<AlertCard[]>("/alerts", []);
-  const [openAlert, setOpenAlert] = useState<AlertCard | null>(null);
+  const notifications = usePolled<SentNotification[]>("/notifications", []);
 
   return (
     <div className="grid live-feed">
@@ -137,75 +129,27 @@ function LiveFeed() {
       />
       <DataTable
         className="panel"
-        title="Alerts"
-        rows={alerts}
-        emptyText="No alerts yet."
+        title="Notifications"
+        rows={notifications}
+        emptyText="No notifications yet."
         followNewRows
-        onRowClick={setOpenAlert}
         columns={[
-          { header: "Status", cell: (alert) => (alert.status === "firing" ? <mark>FIRING</mark> : "cleared") },
+          { header: "Status", cell: (notification) => (notification.status === "fired" ? <mark className="fired">FIRED</mark> : <mark className="cleared">CLEARED</mark>) },
           {
             header: "Rule",
-            cell: (alert) => (
+            cell: (notification) => (
               <>
-                {alert.rule}
-                {alert.subject && <small> ({alert.subject})</small>}
+                {notification.rule}
+                {notification.subject && <small> ({notification.subject})</small>}
               </>
             ),
           },
-          { header: "Notify", cell: (alert) => alert.recipient },
-          { header: "Fired", cell: (alert) => alert.firedAt },
-          { header: "Cleared", cell: (alert) => alert.clearedAt ?? "—" },
+          { header: "Message sent", cell: (notification) => notification.message },
+          { header: "Notify", cell: (notification) => notification.recipient },
+          { header: "Sent", cell: (notification) => notification.sentAt },
         ]}
       />
-      {openAlert && <AlertDetails alert={openAlert} onClose={() => setOpenAlert(null)} />}
     </div>
-  );
-}
-
-/** A modal with one alert's details, including the message the recipient got. */
-function AlertDetails({ alert, onClose }: { alert: AlertCard; onClose: () => void }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => dialog.current?.showModal(), []);
-
-  return (
-    <dialog
-      ref={dialog}
-      onClose={onClose}
-      onClick={(event) => event.target === dialog.current && dialog.current.close()} // a click outside closes it
-    >
-      <article>
-        <header>
-          <button aria-label="Close" rel="prev" onClick={() => dialog.current?.close()} />
-          <strong>
-            {alert.rule}
-            {alert.subject && ` (${alert.subject})`}
-          </strong>
-        </header>
-        <table>
-          <tbody>
-            <tr>
-              <th>Status</th>
-              <td>{alert.status === "firing" ? <mark>FIRING</mark> : "cleared"}</td>
-            </tr>
-            <tr>
-              <th>Notified</th>
-              <td>{alert.recipient}</td>
-            </tr>
-            <tr>
-              <th>Fired</th>
-              <td>{alert.firedAt}</td>
-            </tr>
-            <tr>
-              <th>Cleared</th>
-              <td>{alert.clearedAt ?? "—"}</td>
-            </tr>
-          </tbody>
-        </table>
-        <h6>Message sent</h6>
-        {alert.message ? <blockquote>{alert.message}</blockquote> : <p>Not sent yet. The next tick tries again.</p>}
-      </article>
-    </dialog>
   );
 }
 
