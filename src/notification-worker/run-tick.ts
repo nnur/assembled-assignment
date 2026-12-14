@@ -3,11 +3,6 @@ import { markNotified, updateAlerts, type AlertUpdate } from "./alerts.ts";
 import { evaluateRules, type BrokenRule } from "../rules-engine/evaluate-rules.ts";
 import { METRIC_TEXT } from "../rules-engine/metric-text.ts";
 
-/** What the recipient is told when an alert clears. */
-export function clearedMessage(ruleName: string, subjectId: string): string {
-  return `Cleared: ${ruleName}${subjectId ? ` (${subjectId})` : ""}`;
-}
-
 /** `idempotencyKey` is the alert id plus fired or cleared, so the notification service can drop a repeat. */
 export type Send = (recipientId: string, message: string, idempotencyKey: string) => void;
 
@@ -46,7 +41,7 @@ export function runTick(
   for (const alert of cleared) {
     const { rule, subjectId } = alert;
     try {
-      send(rule.recipient_id, clearedMessage(rule.name, subjectId), `${alert.alertId}-cleared`);
+      send(rule.recipient_id, `Cleared: ${rule.name}${subjectId ? ` (${subjectId})` : ""}`, `${alert.alertId}-cleared`);
     } catch {
       clearFailed.push(alert);
     }

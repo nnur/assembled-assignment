@@ -151,7 +151,7 @@ Notifications go to a mock notifier, which prints them to the console for now.
 | `PATCH /rules/:id` | Changes only the fields sent, for example `{"threshold": 20}` or `{"enabled": false}`. If the condition changes (metric, subjects, operator, threshold, `at_least`, `alert_per`, or turning it off), its open alerts clear. A field a rule doesn't have is a 400. Same errors as `POST`, plus 404 |
 | `DELETE /rules/:id`| Deletes a rule and its alerts. 404 if there is no such rule                                                                                                                                                                                                                                       |
 | `GET /events`      | The newest events up to the simulated time now, for the rules page                                                                                                                                                                                                                                |
-| `GET /notifications` | The newest messages sent, one when an alert fired and one when it cleared, for the rules page                                                                                                                                                                                                  |
+| `GET /alerts`      | The newest alerts, firing or cleared, for the rules page                                                                                                                                                                                                                                          |
 
 The API checks that a rule makes sense. The engine runs any valid rule.
 

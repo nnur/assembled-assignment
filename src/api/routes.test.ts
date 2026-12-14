@@ -167,16 +167,25 @@ test("GET /events gives the newest events up to now, in plain words, oldest firs
   ]);
 });
 
-test("GET /notifications gives one row per message sent", async () => {
+test("GET /alerts gives each alert as a card: firing or cleared, with its times", async () => {
   await call("POST", "/rules", billingBacklog);
   db.run(
     "INSERT INTO alerts (rule_id, first_fired_at, last_fired_at, notification_sent_at, message) VALUES (1, '2026-05-26T09:30:00Z', '2026-05-26T09:30:00Z', '2026-05-26T09:30:00Z', 'Billing backlog · billing: 18 waiting · limit 15')",
   );
 
-  const response = await call("GET", "/notifications");
+  const response = await call("GET", "/alerts");
   expect(response.status).toBe(200);
   expect(await response.json()).toEqual([
-    { status: "fired", rule: "Billing backlog", subject: "", message: "Billing backlog · billing: 18 waiting · limit 15", recipient: "lead_1", sentAt: "09:30" },
+    {
+      rule: "Billing backlog",
+      subject: "",
+      recipient: "lead_1",
+      sent: true,
+      status: "firing",
+      firedAt: "09:30",
+      clearedAt: null,
+      message: "Billing backlog · billing: 18 waiting · limit 15",
+    },
   ]);
 });
 

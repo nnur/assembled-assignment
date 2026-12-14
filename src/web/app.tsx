@@ -1,13 +1,12 @@
 // The rules page: every rule, a form to add one, and the live events and notifications sent. Queues, agents and leads come from data/directory.json. The API does the full validation; the form catches the obvious mistakes first.
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { DataTable } from "./data-table.tsx";
+import { sentNotifications, type AlertCard } from "./notifications.ts";
 import type { Rule } from "../rules-engine/rules.ts";
 import directory from "../../data/directory.json"; // the queues, agents and leads to pick from
 
 type Metric = { name: string; label: string; subject: "queue" | "agent" };
 type FeedEvent = { time: string; kind: string; text: string };
-/** One message sent: when an alert fired, or when it cleared. */
-type SentNotification = { status: "fired" | "cleared"; rule: string; subject: string; message: string; recipient: string; sentAt: string };
 
 const REFRESH_MS = 1000;
 const KIND_COLORS: Record<string, string> = { queue: "#4aa3ff", agent: "#c77dff", adherence: "#f0b429" }; // one color per event type
@@ -111,7 +110,7 @@ export function App() {
 /** The newest events and notifications, refreshed every second. Both tables stay scrolled to the newest row. */
 function LiveFeed() {
   const { now, events } = usePolled<{ now: string | null; events: FeedEvent[] }>("/events", { now: null, events: [] });
-  const notifications = usePolled<SentNotification[]>("/notifications", []);
+  const notifications = sentNotifications(usePolled<AlertCard[]>("/alerts", []));
 
   return (
     <div className="grid live-feed">
