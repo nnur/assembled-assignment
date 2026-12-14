@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { migrate } from "../db/migrate.ts";
 import { EventStore, type RawEvent } from "../db/store.ts";
 import { RuleStore } from "../rules-engine/rules.ts";
@@ -123,10 +123,15 @@ test("a rule that throws is reported, and every other rule still runs", () => {
   runTick(store.db, new Date(at("09:00:00")), send);
   store.insert(billingSnapshot("e2", "09:01:00", 2), at("09:01:00"));
   store.insert({ event_id: "e3", ts: at("09:01:00"), type: "queue_snapshot", queue_id: "tier_2", tickets_waiting: 30 } as RawEvent, at("09:01:00"));
+  const consoleError = spyOn(console, "error").mockImplementation(() => {});
   const { broken } = runTick(store.db, new Date(at("09:01:00")), send);
+  const logged = consoleError.mock.calls.map((call) => call.slice(0, 2));
+  consoleError.mockRestore();
 
   expect(sent).toEqual(["Huge clear window · billing: 20 waiting · limit 15", "Tier 2 backlog · tier_2: 30 waiting · limit 15"]);
-  expect(broken.map(({ rule }) => rule.name).sort()).toEqual(["Huge clear window", "Unknown metric"]);
+  expect(broken.map(({ rule }) => rule.name)).toEqual(["Unknown metric"]); // a metric that failed; the tick script logs it
+  // a rule whose alerts failed to update is logged where it failed
+  expect(logged).toEqual([["2026-05-26T09:01:00.000Z", 'rule "Huge clear window" failed, skipped this tick:']]);
 });
 
 test("a notification says each subject's value with its unit, and the rule's limit", () => {

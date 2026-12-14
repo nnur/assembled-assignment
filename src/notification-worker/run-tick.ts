@@ -10,7 +10,7 @@ export type Send = (recipientId: string, message: string, idempotencyKey: string
  * One full tick: check every rule as of `now`, update alerts, send each notification not yet sent,
  * and tell the recipient about each alert that cleared.
  * A failed send is left unmarked, so the next tick tries it again. A failed clear message is not sent again.
- * A rule that throws is returned in `broken`, and every other rule still runs.
+ * A rule whose metric fails is returned in `broken`; a rule whose alerts fail to update is logged. Every other rule still runs.
  */
 export function runTick(
   db: Database,
@@ -18,7 +18,7 @@ export function runTick(
   send: Send,
 ): { notified: AlertUpdate[]; failed: AlertUpdate[]; cleared: AlertUpdate[]; clearFailed: AlertUpdate[]; broken: BrokenRule[] } {
   const evaluated = evaluateRules(db, now);
-  const { toNotify, cleared, broken } = updateAlerts(db, evaluated.results, now);
+  const { toNotify, cleared } = updateAlerts(db, evaluated.results, now);
   const notified: AlertUpdate[] = [];
   const failed: AlertUpdate[] = [];
 
@@ -46,5 +46,5 @@ export function runTick(
       clearFailed.push(alert);
     }
   }
-  return { notified, failed, cleared, clearFailed, broken: [...evaluated.broken, ...broken] };
+  return { notified, failed, cleared, clearFailed, broken: evaluated.broken };
 }

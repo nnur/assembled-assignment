@@ -1,5 +1,5 @@
 import type { Database } from "bun:sqlite";
-import type { BrokenRule, RuleResult } from "../rules-engine/evaluate-rules.ts";
+import type { RuleResult } from "../rules-engine/evaluate-rules.ts";
 import type { MetricRow } from "../rules-engine/metrics.ts";
 import type { Rule } from "../rules-engine/rules.ts";
 
@@ -10,16 +10,15 @@ export type AlertUpdate = { alertId: number; rule: Rule; subjectId: string; matc
  * Opens an alert when a rule fires, and clears it once it has not fired for the rule's clear window.
  * A rule with alert_per "subject" gets one alert per matching queue or agent, each opening and clearing on its own.
  * Returns the firing alerts that still need a notification, and the alerts that cleared.
- * Each rule is updated in its own transaction: a rule that throws changes nothing, is returned in `broken`, and the rest still run.
+ * Each rule is updated in its own transaction: a rule that throws changes nothing, is logged, and the rest still run.
  */
 export function updateAlerts(
   db: Database,
   results: RuleResult[],
   now: Date,
-): { toNotify: AlertUpdate[]; cleared: AlertUpdate[]; broken: BrokenRule[] } {
+): { toNotify: AlertUpdate[]; cleared: AlertUpdate[] } {
   const toNotify: AlertUpdate[] = [];
   const cleared: AlertUpdate[] = [];
-  const broken: BrokenRule[] = [];
 
   for (const result of results) {
     try {
@@ -27,10 +26,10 @@ export function updateAlerts(
       toNotify.push(...updates.toNotify);
       cleared.push(...updates.cleared);
     } catch (error) {
-      broken.push({ rule: result.rule, error });
+      console.error(now.toISOString(), `rule "${result.rule.name}" failed, skipped this tick:`, error);
     }
   }
-  return { toNotify, cleared, broken };
+  return { toNotify, cleared };
 }
 
 function updateRuleAlerts(db: Database, result: RuleResult, now: Date): { toNotify: AlertUpdate[]; cleared: AlertUpdate[] } {

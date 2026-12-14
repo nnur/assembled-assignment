@@ -78,7 +78,7 @@ export function App() {
       <nav>
         <ul>
           <li>
-            <h1>Notification rules</h1>
+            <h1>Intraday notification system</h1>
           </li>
         </ul>
         <ul>
@@ -222,7 +222,8 @@ function RulesTable(props: { rules: Rule[]; metrics: Metric[]; firingIds: number
   const isFiring = (rule: Rule) => firingIds.includes(rule.id);
   return (
     <DataTable
-      className="rules-table"
+      className="panel rules-table"
+      title="Rules"
       rows={rules}
       rowKey={(rule) => rule.id}
       emptyText="No rules yet."

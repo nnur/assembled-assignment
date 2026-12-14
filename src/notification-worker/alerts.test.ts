@@ -73,7 +73,7 @@ test("after an alert clears, firing again needs a new notification", () => {
 });
 
 test("a rule that never fired has nothing to notify or clear", () => {
-  expect(tick("09:30:00", false)).toEqual({ toNotify: [], cleared: [], broken: [] });
+  expect(tick("09:30:00", false)).toEqual({ toNotify: [], cleared: [] });
 });
 
 test("an alert covers the whole rule, so its subject is empty", () => {
