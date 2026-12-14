@@ -149,11 +149,11 @@ Notifications go to a mock notifier, which prints them to the console for now.
 
 #### Rules API (`src/api/`)
 
-| Request            | What it does                                                                                                                                                                       |
-| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /metrics`     | Lists the metrics a rule can use                                                                                                                                                   |
-| `GET /rules`       | Lists every rule                                                                                                                                                                   |
-| `POST /rules`      | Creates a rule. Returns 400 with every problem found, 409 if the name is taken, or 500 if it could not be saved                                                                    |
+| Request            | What it does                                                                                                                                                                                                                                                                                      |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /metrics`     | Lists the metrics a rule can use                                                                                                                                                                                                                                                                  |
+| `GET /rules`       | Lists every rule                                                                                                                                                                                                                                                                                  |
+| `POST /rules`      | Creates a rule. Returns 400 with every problem found, 409 if the name is taken, or 500 if it could not be saved                                                                                                                                                                                   |
 | `PATCH /rules/:id` | Changes only the fields sent, for example `{"threshold": 20}` or `{"enabled": false}`. If the condition changes (metric, subjects, operator, threshold, `at_least`, `alert_per`, or turning it off), its open alerts clear. A field a rule doesn't have is a 400. Same errors as `POST`, plus 404 |
 
 The API checks that a rule makes sense. The engine runs any valid rule.
@@ -201,7 +201,7 @@ flowchart LR
 
 ## AI use
 
-I used Claude Opus 5.5. I directed the overall design of each component of the system. The process:
+I used Claude Opus 5.5. I directed the design of each component of the system. The process:
 
 1. **Discuss and plan.** I described the high level plan and discussed with Claude until the plan was refined. I split up the work into many parts.
 2. **Build in small parts.** Claude carried out the plan one small piece at a time. For each part I reviewed the code, asked for changes and made sure it was working against tests that were red first.

@@ -152,3 +152,14 @@ test("rules table: an edit that doesn't change the condition keeps the open aler
   expect(rules.update(id, { ...rule, name: "Billing queue backlog", recipient_id: "lead_9", clear_window_sec: 600 }, now)).toBe("updated");
   expect(db.query("SELECT resolved_at FROM alerts").all()).toEqual([{ resolved_at: null }]);
 });
+
+test("rules table: listing the same subjects in another order keeps the open alerts", () => {
+  const db = emptyDb();
+  const rules = new RuleStore(db);
+  const { id: _, ...rule } = billingBacklog;
+  const id = rules.add({ ...rule, subjects: ["billing", "vip"] })!;
+  db.query("INSERT INTO alerts (rule_id, opened_at, last_firing_at) VALUES (?, ?, ?)").run(id, "2026-05-26T09:00:00Z", "2026-05-26T09:00:00Z");
+
+  expect(rules.update(id, { ...rule, subjects: ["vip", "billing"] }, new Date("2026-05-26T09:10:00Z"))).toBe("updated");
+  expect(db.query("SELECT resolved_at FROM alerts").all()).toEqual([{ resolved_at: null }]);
+});

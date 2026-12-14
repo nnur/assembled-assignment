@@ -128,11 +128,13 @@ export class RuleStore {
   }
 }
 
-/** The fields that decide whether a rule fires, and for whom an alert opens. */
-const CONDITION_FIELDS = ["metric", "subjects", "operator", "threshold", "at_least", "alert_per", "enabled"] as const;
+/** Besides subjects, the fields that decide whether a rule fires, and for whom an alert opens. */
+const CONDITION_FIELDS = ["metric", "operator", "threshold", "at_least", "alert_per", "enabled"] as const;
 
 function conditionChanged(before: NewRule, after: NewRule): boolean {
-  return CONDITION_FIELDS.some((field) => JSON.stringify(before[field]) !== JSON.stringify(after[field]));
+  const [oldSubjects, newSubjects] = [before.subjects.toSorted(), after.subjects.toSorted()]; // subject order doesn't matter
+  const sameSubjects = oldSubjects.length === newSubjects.length && oldSubjects.every((subject, index) => subject === newSubjects[index]);
+  return !sameSubjects || CONDITION_FIELDS.some((field) => before[field] !== after[field]);
 }
 
 type RuleRow = Omit<Rule, "subjects" | "enabled"> & { subjects: string; enabled: number };
