@@ -1,0 +1,27 @@
+{
+  "name": "assembled-notifications",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "write-events": "bun run reset && bun run migrate && bun --env-file=simulation.env src/write-events/write-events.ts",
+    "notification-worker": "bun --env-file=simulation.env src/notification-worker/cron.ts",
+    "demo": "bun run reset && bun run migrate && bun --env-file=simulation.env src/demo.ts",
+    "api": "bun src/api/server.ts",
+    "rules": "bun src/rules-cli/main.tsx",
+    "reset": "rm -f data/app.db data/app.db-wal data/app.db-shm",
+    "migrate": "bun src/db/migrate.ts",
+    "test": "bun test",
+    "test:full-run": "bun test ./src/full-run.e2e.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.5",
+    "@types/react": "^19.3.3",
+    "typescript": "^7.0.2"
+  },
+  "dependencies": {
+    "ink": "^8.0.0",
+    "react": "^19.3.1",
+    "zod": "^4.6.7"
+  }
+}
