@@ -25,7 +25,7 @@ The demo runs three services:
 2. Write events (`src/write-events/write-events.ts`)
 3. The notification worker (`src/notification-worker/cron.ts`)
 
-It creates the example rules through the API, then opens the rules page (`src/web/`, React with [Pico CSS](https://picocss.com)) at http://localhost:3000. The page lists the rules, with a red dot on each rule that is firing. Below the rules, it shows the newest events and alerts. It refreshes every second.
+It creates the example rules through the API, then opens the rules page (`src/web/`, React with [Pico CSS](https://picocss.com)) at http://localhost:3000. The page lists the rules, with a red dot on each rule that is firing. Below the rules, it shows the newest events and the notifications that would be sent. It refreshes every second.
 
 On the page you can add a rule (the form checks it first, then the API checks it fully) and delete a rule.
 
@@ -189,7 +189,7 @@ flowchart LR
 
 - **Taking in events:** events could arrive on Kafka. Workers read from the queue and write events in batches, so a burst of events or a slow database does not lose data.
 - **Events and metrics:** store events in ClickHouse. Materialized views keep each metric up to date as events arrive, for example one row per queue with its latest values. Ticks then read a small, current table instead of searching history.
-- **Scheduler:** every tick, the scheduler groups the enabled rules by metric and puts one job per group onto a queue to paralelize by rule group. All rules in a group read the same metric view, so each job queries that view once and checks every rule in the group against the result. This is how the demo's tick already works, split into jobs.
+- **Scheduler:** every tick, the scheduler groups the enabled rules by metric and puts one job per group onto a queue to parallelize by rule group. All rules in a group read the same metric view, so each job queries that view once and checks every rule in the group against the result. This is how the demo's tick already works, split into jobs.
 - **Notification workers:** a pool of stateless notification workers takes jobs from the queue and runs them in parallel. The worker saves an alert and calls the notification service.
 - **Duplicate notifications:** the unique index on open alerts stops duplicate alerts. The demo's cron skips a tick while the last one runs, but that only works in one process. With many workers, two could send the same notification, or a worker could send and then crash before it marks the alert sent, so the next tick sends again. So sending is at least once, and the notification service drops repeats by the idempotency key.
 - **Avoiding noise:** to avoid noise, notifications would be grouped by subject when they are shown to the lead. For example, the billing backlog and billing SLA notifications at 9:30 would show as one billing notification.
